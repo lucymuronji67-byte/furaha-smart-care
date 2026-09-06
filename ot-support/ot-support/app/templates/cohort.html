@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Cohort - OT Support{% endblock %}
+{% block content %}
+
+<h1>Cohort</h1>
+<p class="lede">{{ total }} children, ordered by mean occupational-performance severity.</p>
+
+<div class="card">
+  <form method="get" action="/cohort" class="inline">
+    <div class="field">
+      <label>Search child ID</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="OT-...">
+    </div>
+    <div class="field">
+      <label>Diagnosis</label>
+      <select name="dx">
+        <option value="">Any</option>
+        {% for d in dx_options %}
+        <option value="{{ d }}" {% if d == dx %}selected{% endif %}>{{ d.replace('_',' ').title() }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Quarantined records</label>
+      <select name="include_quarantined">
+        <option value="false" {% if not include_quarantined %}selected{% endif %}>Exclude</option>
+        <option value="true" {% if include_quarantined %}selected{% endif %}>Include</option>
+      </select>
+    </div>
+    <button type="submit">Filter</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Child</th><th>Age</th><th>Severity</th><th>Diagnosis</th>
+          <th>Referral</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><a href="/child/{{ r.id }}" class="mono">{{ r.id }}</a>
+            {% if r.quarantined %}<span class="badge neutral">stub</span>{% endif %}
+          </td>
+          <td class="small">{% if r.age_months %}{{ (r.age_months / 12) | round(1) }} y{% else %}&mdash;{% endif %}</td>
+          <td style="min-width:130px">
+            {% if r.severity is not none %}
+            {% set pct = (r.severity * 100) | round(0) | int %}
+            <div class="bar" style="width:100px;display:inline-block;vertical-align:middle">
+              <i class="{% if pct >= 70 %}high{% elif pct >= 35 %}moderate{% endif %}" style="width: {{ pct }}%"></i>
+            </div>
+            <span class="small muted" style="margin-left:6px">{{ pct }}</span>
+            {% else %}&mdash;{% endif %}
+          </td>
+          <td>
+            <div class="pill-list">
+              {% for d in r.dx %}<span class="badge neutral">{{ d }}</span>{% endfor %}
+            </div>
+          </td>
+          <td>
+            {% if r.referral is true %}<span class="badge accent">yes</span>
+            {% elif r.referral is false %}<span class="badge neutral">no</span>
+            {% else %}&mdash;{% endif %}
+          </td>
+          <td style="text-align:right"><a href="/child/{{ r.id }}" class="small">Open &rarr;</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No children match.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pages > 1 %}
+  <div class="row-between" style="margin-top:14px">
+    <span class="small muted">Page {{ page }} of {{ pages }}</span>
+    <div class="pill-list">
+      {% if page > 1 %}
+      <a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&page={{ page - 1 }}">Previous</a>
+      {% endif %}
+      {% if page < pages %}
+      <a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&page={{ page + 1 }}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}Data &amp; training - OT Support{% endblock %}
+{% block content %}
+
+<h1>Data &amp; training</h1>
+<p class="lede">
+  Point the system at a different clinic's export: upload it, map it with an adapter,
+  let the quality gate screen it, then train. Each site fits its own models.
+</p>
+
+<div class="notice">
+  <strong>De-identification runs first</strong>
+  Direct identifiers are stripped and IDs replaced with salted pseudonyms before
+  the data is mapped or modelled. The re-identification map is written to
+  <code class="mono">data/restricted/</code>, separately from the modelling data.
+</div>
+
+<div class="grid cols-2">
+  <!-- ---------------- upload ---------------- -->
+  <div class="card">
+    <h2>1. Upload a dataset</h2>
+    <form method="post" action="/data/upload" enctype="multipart/form-data">
+      <div class="field">
+        <label>CSV export</label>
+        <input type="file" name="file" accept=".csv" required>
+      </div>
+      <button type="submit" data-busy-label="Uploading...">Upload</button>
+    </form>
+
+    {% if uploads %}
+    <div class="divider"></div>
+    <h3>Available files</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>Size</th><th>Added</th><th></th></tr></thead>
+        <tbody>
+        {% for f in uploads %}
+          <tr>
+            <td class="mono small">{{ f.name }}</td>
+            <td class="small muted">{{ f.size_kb }} KB</td>
+            <td class="small muted">{{ f.modified }}</td>
+            <td style="text-align:right">
+              <form method="post" action="/data/suggest">
+                <input type="hidden" name="filename" value="{{ f.name }}">
+                <button class="ghost small" type="submit" data-busy-label="Reading...">Suggest mapping</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="small muted" style="margin-top:12px">
+      No uploads yet. The bundled Furaha export is already ingested; use
+      <span class="mono">furaha_combined_modeling_dataset.csv</span> as the filename
+      below to re-run it.
+    </p>
+    {% endif %}
+  </div>
+
+  <!-- ---------------- ingest ---------------- -->
+  <div class="card">
+    <h2>2. Ingest</h2>
+    <p class="small muted" style="margin-top:-6px">
+      De-identify, map through the adapter, run the quality gate.
+    </p>
+    <form method="post" action="/data/ingest">
+      <div class="field">
+        <label>Source file</label>
+        <select name="filename" required>
+          {% for f in uploads %}<option value="{{ f.name }}">{{ f.name }}</option>{% endfor %}
+          <option value="furaha_combined_modeling_dataset.csv">furaha_combined_modeling_dataset.csv</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Adapter</label>
+        <select name="source" required>
+          {% for a in adapters %}
+          <option value="{{ a }}" {% if a == default_source %}selected{% endif %}>{{ a }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>De-identification</label>
+        <select name="deidentify">
+          <option value="1">Strip identifiers (recommended)</option>
+          <option value="0">Keep identifiers</option>
+        </select>
+      </div>
+      <button type="submit" data-busy-label="Starting...">Run ingest</button>
+    </form>
+
+    <div class="divider"></div>
+    <h2>3. Train</h2>
+    <form method="post" action="/data/train">
+      <div class="inline">
+        <div class="field">
+          <label>Adapter</label>
+          <select name="source" required>
+            {% for a in adapters %}
+            <option value="{{ a }}" {% if a == default_source %}selected{% endif %}>{{ a }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Target</label>
+          <select name="target">
+            <option value="">All targets</option>
+            {% for t in targets %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+          </select>
+        </div>
+        <button type="submit" data-busy-label="Starting...">Train</button>
+      </div>
+    </form>
+    <p class="small muted" style="margin-top:10px">
+      Training runs in the background and takes a few minutes for all targets.
+      Model cards are regenerated automatically.
+    </p>
+  </div>
+</div>
+
+<!-- ---------------- mapping suggestions ---------------- -->
+{% if suggestions is defined and suggestions %}
+<h2>Mapping suggestions for {{ suggest_file }}</h2>
+<div class="notice warn">
+  <strong>Review every line before writing an adapter</strong>
+  These are name-similarity guesses across {{ suggest_columns }} source columns.
+  Clinical meaning is not something to infer automatically, and a wrong severity
+  direction inverts every coefficient in the model.
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Canonical field</th><th>Candidate source columns</th></tr></thead>
+      <tbody>
+      {% for s in suggestions %}
+        <tr>
+          <td class="mono small">{{ s.canonical }}</td>
+          <td>
+            <div class="pill-list">
+              {% for o in s.options %}
+              <span class="badge neutral mono">{{ o.column }} ({{ o.score }})</span>
+              {% endfor %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- ---------------- jobs ---------------- -->
+<h2>Jobs</h2>
+{% if jobs %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Job</th><th>Kind</th><th>Status</th><th>Started</th><th></th></tr></thead>
+      <tbody>
+      {% for j in jobs %}
+        <tr>
+          <td class="small">{{ j.label }}</td>
+          <td class="small muted">{{ j.kind }}</td>
+          <td>
+            {% if j.status == 'done' %}<span class="badge low">done</span>
+            {% elif j.status == 'failed' %}<span class="badge high">failed</span>
+            {% elif j.status == 'running' %}<span class="badge moderate">running</span>
+            {% else %}<span class="badge neutral">{{ j.status }}</span>{% endif %}
+          </td>
+          <td class="small muted mono">{{ j.started_at[11:] or '-' }}</td>
+          <td style="text-align:right">
+            <button class="ghost small" type="button"
+                    onclick="toggleLog('{{ j.id }}')">Log</button>
+          </td>
+        </tr>
+        <tr id="log-{{ j.id }}" hidden>
+          <td colspan="5">
+            <pre class="mono small" style="white-space:pre-wrap;margin:0;padding:10px;background:#f2f4f6;border-radius:6px">{% for line in j.lines %}{{ line }}
+{% endfor %}{% if j.error %}
+{{ j.error }}{% endif %}</pre>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:10px" id="autorefresh-note"></p>
+</div>
+{% else %}
+<div class="card empty">No ingest or training jobs yet.</div>
+{% endif %}
+
+<!-- ---------------- current state ---------------- -->
+<h2>Current models</h2>
+{% if training_summary %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Target</th><th>Algorithm</th><th>n</th><th>Score</th><th>Shuffled null</th></tr></thead>
+      <tbody>
+      {% for name, m in training_summary.items() %}
+        <tr>
+          <td class="mono small">{{ name }}</td>
+          <td class="small">{{ m.algorithm or m.kind }}</td>
+          <td class="small">{{ m.n or '-' }}</td>
+          <td>
+            {% if m.c_index is defined %}<strong>{{ m.c_index }}</strong> <span class="small muted">c-index</span>
+            {% elif m.headline is defined %}<strong>{{ m.headline }}</strong> <span class="small muted">{{ m.headline_metric }}</span>
+            {% else %}<span class="badge high">error</span>{% endif %}
+          </td>
+          <td class="small muted">{{ m.shuffled_null if m.shuffled_null is defined else '-' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:10px">
+    Always read a score against its shuffled-label null. A high-prevalence target
+    can post a large PR-AUC while barely beating noise.
+  </p>
+</div>
+{% else %}
+<div class="card empty">No models trained yet.</div>
+{% endif %}
+
+<script>
+function toggleLog(id) {
+  var row = document.getElementById('log-' + id);
+  if (row) { row.hidden = !row.hidden; }
+}
+// Refresh while a job is active so the log fills in without manual reloading.
+(function () {
+  var active = {{ jobs | selectattr('status', 'in', ['queued', 'running']) | list | length }};
+  if (active > 0) {
+    document.getElementById('autorefresh-note').textContent =
+      'A job is running - this page refreshes every 5 seconds.';
+    setTimeout(function () { window.location.reload(); }, 5000);
+  }
+})();
+</script>
+
+{% endblock %}

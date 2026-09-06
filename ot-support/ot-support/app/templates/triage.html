@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Triage - OT Support{% endblock %}
+{% block content %}
+
+<h1>Today's worklist</h1>
+<p class="lede">
+  Ranked by what has actually happened since the last visit, not by predicted risk
+  alone. The observed signals dominate on purpose: a family that has gone quiet is a
+  call to make this morning, whatever the model thinks.
+</p>
+
+<div class="grid cols-4">
+  <div class="stat">
+    <div class="value">{{ summary.total }}</div>
+    <div class="label">Children in the worklist</div>
+  </div>
+  <div class="stat">
+    <div class="value" style="color:var(--high)">{{ summary.high }}</div>
+    <div class="label">Needs a call today</div>
+  </div>
+  <div class="stat">
+    <div class="value" style="color:var(--moderate)">{{ summary.moderate }}</div>
+    <div class="label">Watch this week</div>
+  </div>
+  <div class="stat">
+    <div class="value" style="color:var(--low)">{{ summary.low }}</div>
+    <div class="label">Nothing outstanding</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <form method="get" action="/triage" class="inline">
+    <div class="field">
+      <label>Show</label>
+      <select name="band" onchange="this.form.submit()">
+        <option value="" {% if not band %}selected{% endif %}>Everyone</option>
+        <option value="high" {% if band == 'high' %}selected{% endif %}>Needs a call today</option>
+        <option value="moderate" {% if band == 'moderate' %}selected{% endif %}>Watch this week</option>
+        <option value="low" {% if band == 'low' %}selected{% endif %}>Nothing outstanding</option>
+      </select>
+    </div>
+    <span class="small muted">Recomputed on every page load from live check-ins and visits.</span>
+  </form>
+</div>
+
+{% for item in items %}
+<div class="card">
+  <div class="row-between">
+    <div>
+      <div class="row-between" style="justify-content:flex-start;gap:10px">
+        {% if item.child_id in live_children %}
+          <a href="/live/{{ item.child_id }}" class="mono" style="font-weight:600">{{ item.child_id }}</a>
+        {% else %}
+          <a href="/child/{{ item.child_id }}" class="mono" style="font-weight:600">{{ item.child_id }}</a>
+        {% endif %}
+        {% if item.display_ref %}<span class="badge neutral">{{ item.display_ref }}</span>{% endif %}
+        <span class="badge {{ item.band }}">
+          {% if item.band == 'high' %}call today{% elif item.band == 'moderate' %}watch{% else %}ok{% endif %}
+        </span>
+      </div>
+      <div class="small muted" style="margin-top:6px">
+        {% if item.engagement.status %}{{ item.engagement.status }}{% endif %}
+        {% if item.engagement.adherence is not none %}
+          &middot; adherence {{ (item.engagement.adherence * 100) | round(0) | int }}%
+        {% endif %}
+        {% if item.visits.days_since_visit is not none %}
+          &middot; last visit {{ item.visits.days_since_visit }} d ago
+        {% else %}&middot; no visit recorded{% endif %}
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div class="pred score">{{ item.score }}</div>
+      <div class="small muted">priority</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="grid cols-2">
+    <div>
+      <div class="domain-head">Why</div>
+      <ul style="margin:0;padding-left:18px">
+        {% for reason in item.reasons %}<li class="small">{{ reason }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div>
+      {% if item.actions %}
+      <div class="domain-head">Suggested action</div>
+      <ul style="margin:0;padding-left:18px">
+        {% for action in item.actions %}<li class="small">{{ action }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card empty">
+  Nothing in the worklist. Register a child on the
+  <a href="/intake">Intake</a> tab or prescribe a home programme to start.
+</div>
+{% endfor %}
+
+{% if pages > 1 %}
+<div class="card">
+  <div class="row-between">
+    <span class="small muted">
+      Page {{ page }} of {{ pages }} &middot; {{ total_items }} children
+    </span>
+    <div class="pill-list">
+      {% if page > 1 %}<a class="btn small" href="/triage?band={{ band }}&page={{ page - 1 }}">Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn small" href="/triage?band={{ band }}&page={{ page + 1 }}">Next</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<p class="small muted">
+  Priority is a transparent rules score, not a second model. There is no outcome
+  data to fit a triage model on yet, and presenting a guess as a fitted number
+  would be worse than showing the rules.
+</p>
+
+{% endblock %}

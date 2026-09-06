@@ -1,0 +1,35 @@
+# Replace with the clinic's real hostname. Caddy obtains and renews a
+# certificate automatically; there is no manual certificate step.
+#
+# For a clinic with no public DNS, use the internal name and `tls internal`
+# instead - self-signed is still vastly better than plaintext on a shared LAN.
+ot.example.org {
+	encode gzip
+
+	# The app sets Secure cookies only when it believes the scheme is https,
+	# which it learns from these headers.
+	reverse_proxy app:8000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		# The app loads no third-party scripts, styles, fonts or images.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+
+	log {
+		output file /data/access.log
+		format json
+	}
+}
+
+# Internal-only alternative:
+# ot.clinic.local {
+# 	tls internal
+# 	reverse_proxy app:8000
+# }

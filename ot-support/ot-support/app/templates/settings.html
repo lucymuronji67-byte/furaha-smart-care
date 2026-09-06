@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% block title %}Settings - OT Support{% endblock %}
+{% block content %}
+<h1>Settings &amp; audit</h1>
+<p class="lede">Integration keys and the record of who did what.</p>
+
+{% if new_key %}
+<div class="notice warn">
+  <strong>Copy this key now &mdash; it is not shown again</strong>
+  <span class="mono">{{ new_key }}</span><br>
+  Only a SHA-256 hash is stored, so it cannot be recovered from the database.
+</div>
+{% endif %}
+
+{% if not keys_configured %}
+<div class="notice danger">
+  <strong>The API is currently open</strong>
+  No API keys exist, so <span class="mono">/api/*</span> accepts unauthenticated requests.
+  That is fine on a laptop and wrong on a network. Create a key below and the API
+  starts requiring it immediately &mdash; no restart, no migration.
+</div>
+{% endif %}
+
+<div class="grid cols-4">
+  <div class="stat"><div class="value">{{ live_stats.live_children }}</div><div class="label">Live children</div></div>
+  <div class="stat"><div class="value">{{ live_stats.live_assessments }}</div><div class="label">Assessments recorded</div></div>
+  <div class="stat"><div class="value">{{ live_stats.visits }}</div><div class="label">Visits</div></div>
+  <div class="stat"><div class="value">{{ live_stats.audit_events }}</div><div class="label">Audit events</div></div>
+</div>
+
+{% if backup_ok %}
+<div class="notice"><strong>Backup written to data/backups/.</strong></div>
+{% endif %}
+{% if user_error %}
+<div class="notice danger"><strong>Could not create that account.</strong>
+  The username may already exist, or the password is under 8 characters.</div>
+{% endif %}
+
+<h2 id="users">Accounts</h2>
+{% if not users_configured %}
+<div class="notice danger">
+  <strong>No accounts exist - the application is open</strong>
+  Anyone who can reach this address can read every child's record. Create the first
+  account below and sign-in becomes mandatory immediately, with no restart.
+</div>
+{% endif %}
+<div class="card">
+  {% if users %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td class="mono small">{{ u.username }}</td>
+          <td class="small">{{ u.display_name }}</td>
+          <td><span class="badge neutral">{{ u.role }}</span></td>
+          <td class="small muted">{{ u.last_login_at[:16].replace('T',' ') if u.last_login_at else 'never' }}</td>
+          <td>{% if u.active %}<span class="badge low">active</span>{% else %}<span class="badge neutral">disabled</span>{% endif %}</td>
+          <td style="text-align:right">
+            {% if u.active %}
+            <form method="post" action="/settings/users/{{ u.username }}/deactivate">
+              <button class="ghost small" type="submit"
+                      data-confirm="Disable this account? They will not be able to sign in."
+                      data-busy-label="Disabling...">Disable</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="divider"></div>
+  {% endif %}
+  <form method="post" action="/settings/users">
+    <div class="inline">
+      <div class="field">
+        <label for="new-username">Username</label>
+        <input type="text" id="new-username" name="username" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="new-display">Display name</label>
+        <input type="text" id="new-display" name="display_name" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="new-password">Password (8+ characters)</label>
+        <input type="password" id="new-password" name="password" required
+               minlength="8" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="new-role">Role</label>
+        <select id="new-role" name="role">
+          {% for name, description in roles.items() %}
+          <option value="{{ name }}">{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" data-busy-label="Creating...">Create account</button>
+    </div>
+  </form>
+  <div class="divider"></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Role</th><th>Can do</th></tr></thead>
+      <tbody>
+      {% for name, description in roles.items() %}
+        <tr><td class="mono small">{{ name }}</td><td class="small muted">{{ description }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h2>Backup &amp; export</h2>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Backup</h3>
+    <p class="small muted" style="margin-top:-4px">
+      A consistent copy taken through SQLite's backup API, safe to run while the
+      system is in use. Copying the file with the operating system while a write is
+      in flight can produce a torn database.
+    </p>
+    <form method="post" action="/settings/backup">
+      <button type="submit" data-busy-label="Backing up...">Back up now</button>
+    </form>
+    {% if backups %}
+    <div class="divider"></div>
+    <div class="table-wrap">
+      <table><thead><tr><th>Recent backups</th></tr></thead><tbody>
+        {% for b in backups %}<tr><td class="mono small">{{ b }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3>Export</h3>
+    <p class="small muted" style="margin-top:-4px">
+      Everything this system holds about your children, in formats you own. A clinic
+      must be able to leave; nothing here is withheld.
+    </p>
+    <div class="pill-list">
+      <a class="btn" href="/export?fmt=json">Download JSON</a>
+      <a class="btn" href="/export?fmt=csv">Download CSV (zip)</a>
+    </div>
+  </div>
+</div>
+
+<h2>API keys</h2>
+<div class="card">
+  {% if api_keys %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Label</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for k in api_keys %}
+        <tr>
+          <td class="small">{{ k.label }}</td>
+          <td class="small muted">{{ k.created_at[:16].replace('T',' ') }}</td>
+          <td class="small muted">{{ k.last_used_at[:16].replace('T',' ') if k.last_used_at else 'never' }}</td>
+          <td>{% if k.active %}<span class="badge low">active</span>{% else %}<span class="badge neutral">revoked</span>{% endif %}</td>
+          <td style="text-align:right">
+            {% if k.active %}
+            <form method="post" action="/settings/api-key/{{ k.id }}/revoke">
+              <button class="ghost small" type="submit"
+                      data-confirm="Revoke this API key? Anything using it stops working immediately."
+                      data-busy-label="Revoking...">Revoke</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="divider"></div>
+  {% endif %}
+  <form method="post" action="/settings/api-key" class="inline">
+    <div class="field">
+      <label>New key label</label>
+      <input type="text" name="label" placeholder="e.g. clinic EMR integration" required>
+    </div>
+    <button type="submit" data-busy-label="Creating...">Create key</button>
+  </form>
+</div>
+
+<h2>Integration endpoints</h2>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td class="mono small">POST /api/score</td><td class="small">Score an assessment. Stores nothing.</td></tr>
+        <tr><td class="mono small">POST /api/children</td><td class="small">Register a child, optionally with a first assessment.</td></tr>
+        <tr><td class="mono small">GET /api/children/{id}</td><td class="small">Record, engagement, visits, current triage.</td></tr>
+        <tr><td class="mono small">GET /api/triage</td><td class="small">The worklist, newest computation.</td></tr>
+        <tr><td class="mono small">POST /api/checkin/{token}</td><td class="small">Caregiver sync. Token-authenticated, not key-authenticated.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:10px">Pass the key as <span class="mono">X-API-Key</span>. Full schema at <a href="/api-docs">/api-docs</a>.</p>
+</div>
+
+<h2 id="audit">Audit log</h2>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Subject</th><th>Detail</th></tr></thead>
+      <tbody>
+      {% for a in audit %}
+        <tr>
+          <td class="mono small">{{ a.at[:16].replace('T',' ') }}</td>
+          <td class="small">{{ a.actor }}</td>
+          <td class="mono small">{{ a.action }}</td>
+          <td class="mono small">{{ a.subject or '' }}</td>
+          <td class="small muted">{{ a.detail or '' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">No audit events yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if audit_pages > 1 %}
+  <div class="row-between" style="margin-top:12px">
+    <span class="small muted">Page {{ audit_page }} of {{ audit_pages }}</span>
+    <div class="pill-list">
+      {% if audit_page > 1 %}<a class="btn small" href="/settings?audit_page={{ audit_page - 1 }}#audit">Previous</a>{% endif %}
+      {% if audit_page < audit_pages %}<a class="btn small" href="/settings?audit_page={{ audit_page + 1 }}#audit">Next</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

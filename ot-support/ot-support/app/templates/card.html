@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ target }} card - OT Support{% endblock %}
+{% block content %}
+<div class="row-between">
+  <h1>Model card</h1>
+  <a href="/models" class="small">&larr; All models</a>
+</div>
+<div class="card card-body">{{ card_html | safe }}</div>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Drafts - OT Support{% endblock %}
+{% block content %}
+<div class="row-between">
+  <div>
+    <h1>Chart drafts</h1>
+    <p class="lede" style="margin-bottom:6px">Saved chart definitions, re-rendered against current data every time this page loads.</p>
+  </div>
+  <a href="/explore" class="small">&larr; Build another</a>
+</div>
+{% if drafts %}
+{% for d in drafts %}
+<div class="card">
+  <div class="row-between">
+    <div>
+      <h3 style="margin:0">{{ d.title }}</h3>
+      <div class="small muted" style="margin-top:3px">
+        {{ d.spec.form }} &middot; {{ d.spec.x }}{% if d.spec.y %} &times; {{ d.spec.y }}{% endif %}
+        &middot; saved {{ d.created_at[:10] }}
+      </div>
+      {% if d.note %}<div class="small" style="margin-top:6px">{{ d.note }}</div>{% endif %}
+    </div>
+    <div class="pill-list">
+      <a class="btn small" href="/explore?form={{ d.spec.form }}&x={{ d.spec.x }}&y={{ d.spec.y }}&agg={{ d.spec.agg }}&group={{ d.spec.group }}&bins={{ d.spec.bins }}&include_quarantined={{ d.spec.include_quarantined }}">Open</a>
+      <form method="post" action="/drafts/{{ d.id }}/delete">
+        <button class="ghost small" type="submit"
+                data-confirm="Delete this saved chart?"
+                data-busy-label="Deleting...">Delete</button>
+      </form>
+    </div>
+  </div>
+  <div class="divider"></div>
+  {% if d.svg %}
+    <div class="grid cols-2">
+      <div>{{ d.svg | safe }}</div>
+      {% if d.rows %}
+      <div class="table-wrap">
+        <table><thead><tr><th>Label</th><th style="text-align:right">Value</th></tr></thead><tbody>
+        {% for r in d.rows %}<tr><td class="small">{{ r.label }}</td><td class="mono small" style="text-align:right">{{ r.value }}</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="empty">{{ d.auto_title or 'Could not render this draft.' }}</div>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<div class="card empty">No drafts yet. Build a chart on the <a href="/explore">Explore</a> tab and save it.</div>
+{% endif %}
+{% endblock %}

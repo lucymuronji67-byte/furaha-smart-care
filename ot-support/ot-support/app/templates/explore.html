@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Explore - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <h1>Explore</h1>
+    <p class="lede" style="margin-bottom:6px">
+      Build a chart on any canonical field, then save it to drafts. Drafts store the
+      definition, not a picture, so a saved chart re-renders against today's data.
+    </p>
+  </div>
+  <a href="/drafts" class="small">Drafts ({{ monitoring.chart_drafts }}) &rarr;</a>
+</div>
+
+<div class="card">
+  <form method="get" action="/explore">
+    <div class="inline">
+      <div class="field">
+        <label>Chart</label>
+        <select name="form">
+          {% for value, label in forms %}
+          <option value="{{ value }}" {% if value == form %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>X / group by</label>
+        <select name="x" required>
+          <option value="">choose a field</option>
+          {% for c in all_columns %}
+          <option value="{{ c }}" {% if c == x %}selected{% endif %}>{{ pretty(c) }} &mdash; {{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Y / measure</label>
+        <select name="y">
+          <option value="">(none)</option>
+          {% for c in numeric %}
+          <option value="{{ c }}" {% if c == y %}selected{% endif %}>{{ pretty(c) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Aggregate</label>
+        <select name="agg">
+          {% for value, label in aggregations %}
+          <option value="{{ value }}" {% if value == agg %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="inline" style="margin-top:10px">
+      <div class="field">
+        <label>Colour by (scatter, max 3)</label>
+        <select name="group">
+          <option value="">(none)</option>
+          {% for c in categorical %}
+          <option value="{{ c }}" {% if c == group %}selected{% endif %}>{{ pretty(c) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Histogram bins</label>
+        <input type="number" name="bins" value="{{ bins }}" min="4" max="40">
+      </div>
+      <div class="field">
+        <label>Records</label>
+        <select name="include_quarantined">
+          <option value="false" {% if not include_quarantined %}selected{% endif %}>Assessed only ({{ n_rows }})</option>
+          <option value="true" {% if include_quarantined %}selected{% endif %}>Include quarantined</option>
+        </select>
+      </div>
+      <button type="submit" data-busy-label="Drawing...">Draw</button>
+    </div>
+  </form>
+</div>
+
+{% if error %}
+<div class="notice danger"><strong>Could not draw that chart</strong><span class="mono small">{{ error }}</span></div>
+{% endif %}
+
+{% if svg %}
+<div class="grid cols-2">
+  <div class="card">
+    <h3>{{ chart_title }}</h3>
+    {{ svg | safe }}
+  </div>
+  <div>
+    <div class="card">
+      <h3>Save to drafts</h3>
+      <form method="post" action="/explore/save">
+        <input type="hidden" name="form" value="{{ form }}">
+        <input type="hidden" name="x" value="{{ x }}">
+        <input type="hidden" name="y" value="{{ y }}">
+        <input type="hidden" name="agg" value="{{ agg }}">
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" name="bins" value="{{ bins }}">
+        <input type="hidden" name="include_quarantined" value="{{ 'true' if include_quarantined else 'false' }}">
+        <div class="field">
+          <label>Title</label>
+          <input type="text" name="title" value="{{ chart_title }}" required>
+        </div>
+        <div class="field">
+          <label>Note (what this chart is for)</label>
+          <input type="text" name="note" placeholder="e.g. for the September clinic review">
+        </div>
+        <button type="submit" data-busy-label="Saving...">Save draft</button>
+      </form>
+    </div>
+
+    {% if rows %}
+    <div class="card">
+      <h3>Values</h3>
+      <p class="small muted" style="margin-top:-4px">The chart's data, readable without colour.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Label</th><th style="text-align:right">Value</th></tr></thead>
+          <tbody>
+          {% for r in rows %}
+            <tr><td class="small">{{ r.label }}</td>
+                <td class="mono small" style="text-align:right">{{ r.value }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<div class="card empty">
+  Choose a field and press Draw.<br>
+  <span class="small">Try <span class="mono">summary.overall_severity</span> as a histogram, or
+  <span class="mono">dx.cerebral_palsy</span> as a bar.</span>
+</div>
+{% endif %}
+
+{% endblock %}

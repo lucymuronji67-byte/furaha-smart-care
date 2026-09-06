@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Data quality - OT Support{% endblock %}
+{% block content %}
+<h1>Data quality gate</h1>
+<p class="lede">Runs before any training. Each check is dataset-agnostic, so a new clinic inherits the same screening.</p>
+{% if quality %}
+<div class="card">
+  <div class="row-between">
+    <div><strong>{{ quality.source }}</strong> <span class="small muted">{{ quality.n_rows }} rows ingested</span></div>
+    {% if quality.passed %}<span class="badge low">passed</span>{% else %}<span class="badge high">{{ quality.n_failures }} failure(s)</span>{% endif %}
+  </div>
+</div>
+{% for c in quality.checks %}
+<div class="card">
+  <div class="row-between">
+    <div>
+      <strong class="mono">{{ c.id }}</strong>
+      <div class="small" style="margin-top:4px">{{ c.message }}</div>
+    </div>
+    {% if c.level == 'fail' %}<span class="badge high">fail</span>
+    {% elif c.level == 'warn' %}<span class="badge moderate">warn</span>
+    {% else %}<span class="badge low">pass</span>{% endif %}
+  </div>
+  {% if c.id == 'default_vector' and c.detail.modal_vector %}
+  <div class="divider"></div>
+  <h3>Detected form-default vector</h3>
+  <p class="small muted">These are the values the data-entry form presents before an assessor changes anything. A record matching every one of them was almost certainly never clinically assessed.</p>
+  <div class="table-wrap"><table><thead><tr><th>Item</th><th>Default value</th></tr></thead><tbody>
+    {% for k, v in c.detail.modal_vector.items() %}
+    <tr><td style="text-transform:capitalize">{{ k.replace('_',' ') }}</td><td class="mono small">{{ v }}</td></tr>
+    {% endfor %}
+  </tbody></table></div>
+  {% elif c.detail %}
+  <div class="divider"></div>
+  <div class="table-wrap"><table><tbody>
+    {% for k, v in c.detail.items() %}
+    {% if v is not mapping %}<tr><td class="small muted">{{ k }}</td><td class="small mono">{{ v }}</td></tr>{% endif %}
+    {% endfor %}
+  </tbody></table></div>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<div class="card empty">No quality report. Run the ingest command first.</div>
+{% endif %}
+{% endblock %}

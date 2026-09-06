@@ -1,0 +1,36 @@
+# ---- Never commit: identifiable or re-identifying data ----
+furaha_combined_modeling_dataset.csv
+data/restricted/
+data/.deident_salt
+data/.session_secret
+data/monitoring.sqlite3
+data/live.sqlite3
+data/live.sqlite3-wal
+data/live.sqlite3-shm
+data/monitoring.sqlite3-wal
+data/monitoring.sqlite3-shm
+data/backups/
+data/uploads/
+clinic_export.json
+.env
+*_id_map.csv
+*_deidentified.csv
+
+# Processed data and fitted artefacts
+data/processed/
+models/
+reports/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

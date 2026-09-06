@@ -1,0 +1,382 @@
+{% extends "base.html" %}
+{% block title %}{{ child_id }} - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <h1 class="mono">{{ child_id }}</h1>
+    <p class="lede" style="margin-bottom:6px">
+      {% if child.display_ref %}{{ child.display_ref }} &middot; {% endif %}
+      {% if age_months %}{{ (age_months / 12) | round(1) }} years{% else %}age unknown{% endif %}
+      {% if dx %} &middot; {{ dx | join(', ') }}{% endif %}
+      <span class="badge accent">live record</span>
+    </p>
+  </div>
+  <a href="/triage" class="small">&larr; Worklist</a>
+</div>
+
+{% if not child.consent_decision_support %}
+<div class="notice danger">
+  <strong>No consent recorded for decision support</strong>
+  Predictions are shown below, but nobody has recorded that this family agreed to
+  algorithmic support. Record it, or do not use the model output for this child.
+</div>
+{% endif %}
+
+<!-- ---------------- consent ---------------- -->
+<div class="card">
+  <h2>Consent</h2>
+  <p class="small muted" style="margin-top:-6px">
+    The historical photograph consent does not cover either of these.
+    {% if child.consent_recorded_on %}
+      Last recorded {{ child.consent_recorded_on[:10] }}
+      {% if child.consent_recorded_by %}by {{ child.consent_recorded_by }}{% endif %}.
+    {% endif %}
+  </p>
+  <form method="post" action="/live/{{ child_id }}/consent" class="inline">
+    <div class="field">
+      <label class="checkgrid" style="margin:0">
+        <span style="display:flex;align-items:center;gap:7px">
+          <input type="checkbox" name="data_use" style="width:auto"
+                 {% if child.consent_data_use %}checked{% endif %}>
+          Data may be used to improve the service
+        </span>
+      </label>
+    </div>
+    <div class="field">
+      <label class="checkgrid" style="margin:0">
+        <span style="display:flex;align-items:center;gap:7px">
+          <input type="checkbox" name="decision_support" style="width:auto"
+                 {% if child.consent_decision_support %}checked{% endif %}>
+          Algorithmic decision support may be used
+        </span>
+      </label>
+    </div>
+    <button type="submit" data-busy-label="Recording...">Record consent</button>
+  </form>
+</div>
+
+<!-- ---------------- triage ---------------- -->
+<div class="card">
+  <div class="row-between">
+    <div>
+      <h2 style="margin:0">Priority now</h2>
+      <ul style="margin:8px 0 0;padding-left:18px">
+        {% for reason in triage.reasons %}<li class="small">{{ reason }}</li>{% endfor %}
+      </ul>
+      {% if triage.actions %}
+      <div class="domain-head" style="margin-top:12px">Suggested action</div>
+      <ul style="margin:0;padding-left:18px">
+        {% for action in triage.actions %}<li class="small">{{ action }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    <div style="text-align:right">
+      <div class="pred score">{{ triage.score }}</div>
+      <span class="badge {{ triage.band }}">{{ triage.band }}</span>
+    </div>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <!-- ---------------- profile ---------------- -->
+  <div class="card">
+    <h2>Occupational performance</h2>
+    {% if latest %}
+    <p class="small muted" style="margin-top:-6px">
+      Assessed {{ latest.assessed_on }}{% if latest.assessed_by %} by {{ latest.assessed_by }}{% endif %}.
+    </p>
+    {% set ns = namespace(current='') %}
+    {% for b in bars %}
+      {% if b.domain != ns.current %}
+        {% set ns.current = b.domain %}
+        <div class="domain-head">{{ b.domain }}</div>
+      {% endif %}
+      <div class="bar-row">
+        <div class="name">{{ b.item }}</div>
+        <div class="bar">
+          <i class="{% if b.pct >= 70 %}high{% elif b.pct >= 35 %}moderate{% endif %}"
+             style="width: {{ b.pct }}%"></i>
+        </div>
+        <div class="raw">{% if b.severity is none %}&mdash;{% else %}{{ b.pct }}{% endif %}</div>
+      </div>
+    {% endfor %}
+    {% if latest.notes %}
+    <div class="divider"></div>
+    <h3>Clinical note</h3>
+    <p class="small">{{ latest.notes }}</p>
+    {% endif %}
+    {% else %}
+    <div class="empty">No assessment recorded yet.</div>
+    {% endif %}
+  </div>
+
+  <!-- ---------------- predictions ---------------- -->
+  <div>
+    <div class="card" id="predictions">
+      <h2>What the assessment suggests</h2>
+      {% if readings %}
+        {% include "_results.html" %}
+        <p class="small muted" style="margin-top:12px">
+          Scores as they stood when the assessment was recorded. They are not
+          recomputed when a model is retrained, so this page shows what the
+          clinician actually saw.
+        </p>
+      {% else %}
+        <div class="empty">No model output stored for this assessment.</div>
+      {% endif %}
+    </div>
+
+    <!-- ---------------- visits ---------------- -->
+    <div class="card">
+      <h2>Visits</h2>
+      <div class="grid cols-3">
+        <div class="stat"><div class="value">{{ visits.visits }}</div><div class="label">recorded</div></div>
+        <div class="stat"><div class="value">{{ visits.attended }}</div><div class="label">attended</div></div>
+        <div class="stat">
+          <div class="value">{% if visits.days_since_visit is not none %}{{ visits.days_since_visit }}{% else %}&mdash;{% endif %}</div>
+          <div class="label">days since last</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <form method="post" action="/live/{{ child_id }}/visit">
+        <div class="inline">
+          <div class="field">
+            <label>Date</label>
+            <input type="date" name="visited_on" value="{{ today }}" required>
+          </div>
+          <div class="field">
+            <label>Attended</label>
+            <select name="attended"><option value="1">Yes</option><option value="0">No</option></select>
+          </div>
+          <div class="field">
+            <label>Note</label>
+            <input type="text" name="note" placeholder="optional">
+          </div>
+          <button type="submit" data-busy-label="Recording...">Record visit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ---------------- caregiver link ---------------- -->
+<h2>Caregiver check-in link</h2>
+<div class="card">
+  <p class="small muted" style="margin-top:0">
+    A link the caregiver opens on their phone. It needs no account and no password,
+    works with no signal, and can only add check-ins for this child &mdash; it shows
+    no clinical information and changes no record.
+  </p>
+  {% if tokens %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Link</th><th>Label</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+      {% for t in tokens %}
+        <tr>
+          <td class="mono small">/checkin/{{ t.token[:12] }}&hellip;
+            <a href="/checkin/{{ t.token }}" class="small">open</a></td>
+          <td class="small">{{ t.label or '—' }}</td>
+          <td class="small muted">{{ t.created_at[:10] }}</td>
+          <td style="text-align:right">
+            <form method="post" action="/live/token/{{ t.token }}/revoke">
+              <input type="hidden" name="child_id" value="{{ child_id }}">
+              <button class="ghost small" type="submit"
+                      data-confirm="Revoke this check-in link? The caregiver holding it will no longer be able to log anything."
+                      data-busy-label="Revoking...">Revoke</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="divider"></div>
+  {% endif %}
+  <form method="post" action="/live/{{ child_id }}/token" class="inline">
+    <div class="field">
+      <label>Who is this link for?</label>
+      <input type="text" name="label" placeholder="e.g. mother's phone">
+    </div>
+    <button type="submit" data-busy-label="Creating...">Create link</button>
+  </form>
+</div>
+
+<!-- ---------------- home programme ---------------- -->
+<h2>Home programme</h2>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Prescribed</h3>
+    {% if programmes %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Activity</th><th>Domain</th><th>Target</th></tr></thead>
+        <tbody>
+        {% for p in programmes %}
+        <tr><td class="small">{{ p.activity }}</td>
+            <td class="small muted">{{ p.domain.replace('_',' ') }}</td>
+            <td class="small">{{ p.target_per_week }}/wk</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="empty">Nothing prescribed yet.</div>{% endif %}
+    <div class="divider"></div>
+    <form method="post" action="/child/{{ child_id }}/programme">
+      <div class="field">
+        <label>Activity</label>
+        <input type="text" name="activity" required placeholder="e.g. Sitting balance practice, 10 min">
+      </div>
+      <div class="inline">
+        <div class="field">
+          <label>Domain</label>
+          <select name="domain">
+            {% for d in programme_domains %}<option value="{{ d }}">{{ d.replace('_',' ') }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Times per week</label>
+          <input type="number" name="target_per_week" value="5" min="1" max="21">
+        </div>
+        <button type="submit" data-busy-label="Adding...">Prescribe</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Engagement</h3>
+    <div class="grid cols-3">
+      <div class="stat">
+        <div class="value">{% if engagement.adherence is not none %}{{ (engagement.adherence * 100) | round(0) | int }}%{% else %}&mdash;{% endif %}</div>
+        <div class="label">adherence</div>
+      </div>
+      <div class="stat">
+        <div class="value">{% if engagement.days_since_log is not none %}{{ engagement.days_since_log }}{% else %}&mdash;{% endif %}</div>
+        <div class="label">days since log</div>
+      </div>
+      <div class="stat">
+        <div class="value" style="font-size:16px;padding-top:6px">
+          <span class="badge {% if engagement.status in ['silent','never logged'] %}high{% elif engagement.status == 'struggling' %}moderate{% elif engagement.status == 'on track' %}low{% else %}neutral{% endif %}">{{ engagement.status }}</span>
+        </div>
+        <div class="label">status</div>
+      </div>
+    </div>
+    {% if logs %}
+    <div class="divider"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Activity</th><th>Done</th></tr></thead>
+        <tbody>
+        {% for l in logs[:10] %}
+        <tr><td class="mono small">{{ l.logged_on }}</td>
+            <td class="small">{{ l.activity or 'general' }}</td>
+            <td>{% if l.completed %}<span class="badge low">yes</span>{% else %}<span class="badge high">no</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ---------------- observed outcomes ---------------- -->
+<h2>Observed outcomes</h2>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Recorded</h3>
+    {% if outcomes %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Target</th><th>What happened</th></tr></thead>
+        <tbody>
+        {% for o in outcomes %}
+          <tr><td class="mono small">{{ o.observed_on }}</td>
+              <td class="small">{{ o.target.replace('_',' ') }}</td>
+              <td class="small">{{ o.value }}{% if o.note %} <span class="muted">&mdash; {{ o.note }}</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      Nothing recorded yet. Without observed outcomes the models can only ever be
+      evaluated retrospectively.
+    </div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3>Record what actually happened</h3>
+    <form method="post" action="/live/{{ child_id }}/outcome">
+      <div class="inline">
+        <div class="field">
+          <label for="outcome-target">Target</label>
+          <select id="outcome-target" name="target">
+            {% for t in targets %}<option value="{{ t }}">{{ t.replace('_',' ') }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="outcome-value">Outcome</label>
+          <input type="text" id="outcome-value" name="value" required
+                 placeholder="e.g. referred, still attending, disengaged">
+        </div>
+        <div class="field">
+          <label for="outcome-date">Observed on</label>
+          <input type="date" id="outcome-date" name="observed_on" value="{{ today }}" required>
+        </div>
+        <button type="submit" data-busy-label="Recording...">Record</button>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label for="outcome-note">Note</label>
+        <input type="text" id="outcome-note" name="note" placeholder="optional">
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if history | length > 1 %}
+<h2>Assessment history</h2>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date</th><th>By</th><th>Stored predictions</th></tr></thead>
+      <tbody>
+      {% for h in history | reverse %}
+        <tr>
+          <td class="mono small">{{ h.assessed_on }}</td>
+          <td class="small muted">{{ h.assessed_by or '—' }}</td>
+          <td class="small">
+            {% for p in h.predictions %}<span class="badge neutral">{{ p.target }}: {{ p.headline }}</span> {% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+
+<!-- ---------------- erasure ---------------- -->
+{% if principal.is_admin or not users_configured %}
+<h2>Erase this record</h2>
+<div class="card">
+  <div class="notice danger">
+    <strong>Permanent and immediate</strong>
+    Deletes this child, every assessment, visit, check-in, home programme, prediction
+    and outcome. The audit log keeps only that an erasure happened and who did it, so
+    it cannot become a shadow copy of what was erased. Use this when a family
+    withdraws consent.
+  </div>
+  <form method="post" action="/live/{{ child_id }}/erase" class="inline">
+    <div class="field">
+      <label for="confirm">Type <span class="mono">{{ child_id }}</span> to confirm</label>
+      <input type="text" id="confirm" name="confirm" required autocomplete="off">
+    </div>
+    <button type="submit" data-busy-label="Erasing..."
+            data-confirm="This permanently deletes this child and every attached record. It cannot be undone. Continue?">Erase permanently</button>
+  </form>
+</div>
+{% endif %}
+
+{% endblock %}

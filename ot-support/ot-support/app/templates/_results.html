@@ -1,0 +1,90 @@
+{# Shared rendering of model output.
+   Used by intake, the live child page and the scratchpad assessment, so the
+   three can never drift into saying the same number three different ways. #}
+
+{% if overall %}
+<div class="result-summary result-{{ overall.band }}">
+  <div class="result-summary-head">
+    <span class="result-summary-title">{{ overall.headline }}</span>
+    <span class="badge {{ overall.band }}">{{ overall.band }}</span>
+  </div>
+  <p class="result-summary-detail">{{ overall.detail }}</p>
+  <p class="result-summary-note">
+    This is an estimate to discuss, not a decision. Every figure below is the
+    model's arithmetic, shown so you can disagree with it.
+  </p>
+</div>
+{% endif %}
+
+<div class="grid cols-2">
+{% for r in readings %}
+  <div class="result-card result-{{ r.band }}">
+    <div class="result-head">
+      <div>
+        <div class="result-title">{{ r.title }}</div>
+        <span class="badge {{ r.band }}">{{ r.band }}</span>
+      </div>
+      <div class="result-figure">
+        <div class="result-number">{{ r.headline }}</div>
+        {% if r.scale_label %}<div class="result-scale">{{ r.scale_label }}</div>{% endif %}
+      </div>
+    </div>
+
+    {% if r.percent is not none %}
+    <div class="meter" role="img"
+         aria-label="{{ r.percent }} percent, {{ r.band }}">
+      <i class="meter-fill meter-{{ r.band }}" style="width: {{ r.percent }}%"></i>
+    </div>
+    {% endif %}
+
+    <p class="result-sentence">{{ r.sentence }}</p>
+    {% if r.meaning %}<p class="result-meaning">{{ r.meaning }}</p>{% endif %}
+
+    {% if r.drivers %}
+    <details class="result-why">
+      <summary>Why the model says this</summary>
+      <div class="driver-list">
+        {% for d in r.drivers %}
+        <div class="driver">
+          <span class="driver-label">{{ d.label }}</span>
+          <span class="driver-bar">
+            <i class="driver-{{ d.direction }}" style="width: {{ (d.weight * 100) | round(0) | int }}%"></i>
+          </span>
+          <span class="driver-phrase driver-{{ d.direction }}-text">{{ d.phrase }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="small muted" style="margin:10px 0 0">
+        These are the model's actual terms, not an approximation of them &mdash;
+        for a linear model the prediction is exactly their sum.
+      </p>
+    </details>
+    {% endif %}
+
+    {% if r.strength %}<div class="result-strength">{{ r.strength }}</div>{% endif %}
+
+    {% if show_feedback and assessment_id %}
+      {% set fb = feedback.get(r.target) if feedback else None %}
+      <div class="result-feedback">
+        {% if fb and fb.agreed is not none %}
+          <span class="badge {% if fb.agreed == 1 %}low{% else %}high{% endif %}">
+            {% if fb.agreed == 1 %}you agreed{% else %}you disagreed{% endif %}
+          </span>
+          {% if fb.clinician_value %}<span class="small muted">{{ fb.clinician_value }}</span>{% endif %}
+        {% else %}
+          <form method="post" action="/live/{{ child_id }}/feedback" class="inline">
+            <input type="hidden" name="assessment_id" value="{{ assessment_id }}">
+            <input type="hidden" name="target" value="{{ r.target }}">
+            <input type="hidden" name="predicted" value="{{ r.percent }}">
+            <span class="small muted" style="align-self:center">Does this match your judgement?</span>
+            <button class="ghost small" type="submit" name="agreed" value="yes"
+                    data-busy-label="Saving...">Agree</button>
+            <button class="ghost small" type="submit" name="agreed" value="no"
+                    data-busy-label="Saving...">Disagree</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>

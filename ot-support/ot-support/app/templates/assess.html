@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}New assessment - OT Support{% endblock %}
+{% block content %}
+
+<h1>New assessment</h1>
+<p class="lede">
+  Enter what was observed. The model returns an estimated support profile with the
+  reasoning behind it, for a therapist to agree or disagree with.
+</p>
+
+{% if readings %}
+<div class="card">
+  <h2>Estimated support profile</h2>
+  {% include "_results.html" %}
+  <p class="small muted" style="margin-top:12px">
+    Nothing on this page is stored. To keep a record, use
+    <a href="/intake">Intake</a> instead.
+  </p>
+</div>
+{% endif %}
+
+<form method="post" action="/assess">
+  <div class="card">
+    <h2>Child</h2>
+    <div class="inline">
+      <div class="field">
+        <label>Age (years)</label>
+        <input type="number" name="age_years" step="0.1" min="0" max="21"
+               value="{{ submitted['age_years'] if submitted else '' }}" placeholder="3.0">
+      </div>
+      <div class="field">
+        <label>Guardian</label>
+        <select name="child.guardian_relationship">
+          <option>Mother</option><option>Father</option>
+          <option>Grand Parent</option><option>Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Delivery</label>
+        <select name="child.delivery_mode">
+          <option>Spontaneous Vaginal Delivery</option>
+          <option>Cesarean Delivery</option>
+          <option>Assisted Vaginal Delivery</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Payment status</label>
+        <select name="child.payment_status">
+          <option>Paid</option><option>Needy</option><option>Not Paid</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Occupational performance</h2>
+    <p class="small muted" style="margin-top:-6px">
+      Leave anything not assessed blank &mdash; the model handles missing items and
+      records that they were missing.
+    </p>
+    {% for domain, items in domains.items() %}
+    <div class="domain-head">{{ domain.replace('_', ' ') }}</div>
+    <div class="grid cols-3">
+      {% for item in items %}
+      <div class="field">
+        <label>{{ item.replace('_', ' ') }}</label>
+        <select name="perf.{{ domain }}.{{ item }}">
+          <option value="">not assessed</option>
+          <option value="0.0">typical / achieved</option>
+          <option value="0.5">partial / with support</option>
+          <option value="1.0">not achieved / impaired</option>
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card">
+      <h2>Diagnosis</h2>
+      <div class="checkgrid">
+        {% for d in dx_options %}
+        <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <h2>Comorbid problems</h2>
+      <div class="checkgrid">
+        <label><input type="checkbox" name="flag.hearing"> hearing</label>
+        <label><input type="checkbox" name="flag.speaking"> speaking</label>
+        <label><input type="checkbox" name="flag.physical"> physical</label>
+        <label><input type="checkbox" name="flag.psychological"> psychological</label>
+      </div>
+    </div>
+  </div>
+
+  <button type="submit" data-busy-label="Estimating...">Estimate support needs</button>
+  <p class="small muted" style="margin-top:12px">
+    Output supports a therapist's judgement and does not replace it. Nothing entered
+    here is stored.
+  </p>
+</form>
+
+{% endblock %}

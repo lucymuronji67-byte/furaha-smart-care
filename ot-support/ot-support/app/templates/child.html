@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% block title %}{{ child_id }} - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <h1 class="mono">{{ child_id }}</h1>
+    <p class="lede" style="margin-bottom:8px">
+      {% if age_months %}{{ (age_months / 12) | round(1) }} years ({{ age_months | round(0) | int }} months){% else %}Age not derivable{% endif %}
+      {% if dx %} &middot; {{ dx | join(', ') }}{% endif %}
+    </p>
+  </div>
+  <a href="/cohort" class="small">&larr; Cohort</a>
+</div>
+
+{% if quarantined %}
+<div class="notice danger">
+  <strong>Quarantined record</strong>
+  Every clinical item sits at the form default, so this record was not used to train
+  any model. Predictions shown below are extrapolation from default values and should
+  not be acted on. Re-assess the child to get a usable profile.
+</div>
+{% endif %}
+
+{% if flags %}
+<div class="pill-list" style="margin-bottom:16px">
+  {% for f in flags %}<span class="badge accent">{{ f }}</span>{% endfor %}
+</div>
+{% endif %}
+
+<div class="grid cols-2">
+  <!-- ---------------- clinical profile ---------------- -->
+  <div class="card">
+    <h2>Occupational performance profile</h2>
+    <p class="small muted" style="margin-top:-6px">Scale runs 0 (typical) to 100 (most impaired).</p>
+    {% set ns = namespace(current='') %}
+    {% for b in bars %}
+      {% if b.domain != ns.current %}
+        {% set ns.current = b.domain %}
+        <div class="domain-head">{{ b.domain }}</div>
+      {% endif %}
+      <div class="bar-row">
+        <div class="name">{{ b.item }}</div>
+        <div class="bar">
+          <i class="{% if b.pct >= 70 %}high{% elif b.pct >= 35 %}moderate{% endif %}"
+             style="width: {{ b.pct }}%"></i>
+        </div>
+        <div class="raw">{{ b.raw or '&mdash;' | safe }}</div>
+      </div>
+    {% endfor %}
+
+    <div class="divider"></div>
+    <h3>Activities of daily living (at assessment)</h3>
+    <div class="table-wrap">
+      <table>
+        <tbody>
+        {% for a in adl_now %}
+          <tr>
+            <td style="text-transform:capitalize">{{ a.domain }}</td>
+            <td style="text-align:right">
+              {% if a.value is none %}<span class="badge neutral">not recorded</span>
+              {% elif a.value == 2 %}<span class="badge high">{{ a.label }}</span>
+              {% elif a.value == 1 %}<span class="badge moderate">{{ a.label }}</span>
+              {% else %}<span class="badge low">{{ a.label }}</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ---------------- predictions ---------------- -->
+  <div>
+    <div class="card">
+      <h2>Model output</h2>
+      {% if predictions %}
+        <div class="grid" style="gap:12px">
+        {% for p in predictions %}
+          <div class="pred">
+            <div class="head">
+              <div>
+                <div class="name">{{ p.target.replace('_', ' ') }}</div>
+                <span class="badge {{ p.band }}">{{ p.band }}</span>
+              </div>
+              <div class="score">{{ p.headline }}</div>
+            </div>
+            {% if p.contributions %}
+            <div class="contrib">
+              {% for c in p.contributions %}
+              <div>
+                <span>{{ c.label }}</span>
+                <span class="{{ 'up' if c.effect > 0 else 'down' }}">
+                  {{ '+' if c.effect > 0 else '' }}{{ c.effect | round(2) }}
+                </span>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% if p.caveat %}<div class="caveat">{{ p.caveat }}</div>{% endif %}
+          </div>
+        {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty">No models loaded. Run the training command first.</div>
+      {% endif %}
+    </div>
+
+    {% if narrative.chief_complaint or narrative.ot_problems or narrative.intervention_plan %}
+    <div class="card">
+      <h2>Clinical notes</h2>
+      {% if narrative.diagnosis %}<h3>Impression</h3><p class="small">{{ narrative.diagnosis }}</p>{% endif %}
+      {% if narrative.chief_complaint %}<h3>Presenting concern</h3><p class="small">{{ narrative.chief_complaint }}</p>{% endif %}
+      {% if narrative.ot_problems %}<h3>Problems identified</h3><p class="small">{{ narrative.ot_problems }}</p>{% endif %}
+      {% if narrative.intervention_plan %}<h3>Intervention plan</h3><p class="small">{{ narrative.intervention_plan }}</p>{% endif %}
+      {% if narrative.home_programme %}<h3>Home programme (as written)</h3><p class="small">{{ narrative.home_programme }}</p>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ---------------- monitoring ---------------- -->
+<h2 id="monitoring">Daily activity monitoring</h2>
+<p class="lede">
+  What the historical export cannot show. Prescribed activities and caregiver check-ins
+  accumulate here into the longitudinal record that makes trajectory modelling possible.
+</p>
+
+<div class="grid cols-3">
+  <div class="stat">
+    <div class="value">
+      {% if engagement.adherence is not none %}{{ (engagement.adherence * 100) | round(0) | int }}%{% else %}&mdash;{% endif %}
+    </div>
+    <div class="label">Adherence, last {{ engagement.window_days }} days</div>
+    <div class="sub">{{ engagement.completed_in_window }} of {{ engagement.expected_in_window }} expected</div>
+  </div>
+  <div class="stat">
+    <div class="value">
+      {% if engagement.days_since_log is not none %}{{ engagement.days_since_log }}{% else %}&mdash;{% endif %}
+    </div>
+    <div class="label">Days since last log</div>
+    <div class="sub">{{ engagement.last_log or 'never logged' }}</div>
+  </div>
+  <div class="stat">
+    <div class="value" style="font-size:19px;padding-top:5px">
+      {% if engagement.status in ['silent','never logged'] %}<span class="badge high">{{ engagement.status }}</span>
+      {% elif engagement.status == 'struggling' %}<span class="badge moderate">{{ engagement.status }}</span>
+      {% elif engagement.status == 'on track' %}<span class="badge low">{{ engagement.status }}</span>
+      {% else %}<span class="badge neutral">{{ engagement.status }}</span>{% endif %}
+    </div>
+    <div class="label">Observed engagement</div>
+    <div class="sub">Measured, not predicted</div>
+  </div>
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+  <div class="card">
+    <h3>Home programme</h3>
+    {% if programmes %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Activity</th><th>Domain</th><th>Target</th><th></th></tr></thead>
+        <tbody>
+        {% for p in programmes %}
+        <tr>
+          <td>{{ p.activity }}</td>
+          <td class="small muted">{{ p.domain.replace('_',' ') }}</td>
+          <td class="small">{{ p.target_per_week }}/wk</td>
+          <td style="text-align:right">
+            <form method="post" action="/child/{{ child_id }}/programme/{{ p.id }}/stop">
+              <button class="ghost small" type="submit"
+                      data-confirm="Stop this activity? Past logs are kept, but it will no longer be prescribed."
+                      data-busy-label="Stopping...">Stop</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty">Nothing prescribed yet.</div>
+    {% endif %}
+
+    <div class="divider"></div>
+    <form method="post" action="/child/{{ child_id }}/programme">
+      <div class="field">
+        <label>Activity</label>
+        <input type="text" name="activity" required placeholder="e.g. Sitting balance practice on floor, 10 min">
+      </div>
+      <div class="inline">
+        <div class="field">
+          <label>Domain</label>
+          <select name="domain">
+            {% for d in programme_domains %}<option value="{{ d }}">{{ d.replace('_',' ') }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Times per week</label>
+          <input type="number" name="target_per_week" value="5" min="1" max="21">
+        </div>
+        <div class="field">
+          <label>Prescribed by</label>
+          <input type="text" name="prescribed_by" placeholder="Therapist">
+        </div>
+        <button type="submit" data-busy-label="Adding...">Prescribe</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Caregiver check-in</h3>
+    <p class="small muted" style="margin-top:-4px">
+      Designed for a 30-second entry on a phone. The median child here is three years
+      old, so this is filled in by a caregiver, never the child.
+    </p>
+    <form method="post" action="/child/{{ child_id }}/log">
+      <div class="inline">
+        <div class="field">
+          <label>Activity</label>
+          <select name="programme_id">
+            <option value="">(general)</option>
+            {% for p in programmes %}<option value="{{ p.id }}">{{ p.activity[:40] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Date</label>
+          <input type="date" name="logged_on" value="{{ today }}" required>
+        </div>
+      </div>
+      <div class="inline" style="margin-top:10px">
+        <div class="field">
+          <label>Done?</label>
+          <select name="completed"><option value="1">Yes</option><option value="0">No</option></select>
+        </div>
+        <div class="field">
+          <label>Difficulty 1-5</label>
+          <input type="number" name="difficulty" min="1" max="5" placeholder="3">
+        </div>
+        <div class="field">
+          <label>Minutes</label>
+          <input type="number" name="minutes" min="0" max="240" placeholder="10">
+        </div>
+        <button type="submit" data-busy-label="Saving...">Log</button>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>Note (optional)</label>
+        <input type="text" name="note" placeholder="How did it go?">
+      </div>
+    </form>
+
+    <div class="divider"></div>
+    <h3>ADL status check-in</h3>
+    <p class="small muted" style="margin-top:-4px">
+      Repeating this monthly is what turns a single assessment into a trajectory.
+    </p>
+    <form method="post" action="/child/{{ child_id }}/checkin">
+      <div class="inline">
+        <div class="field">
+          <label>Domain</label>
+          <select name="domain">
+            {% for d in adl_domains %}<option value="{{ d }}">{{ d.replace('_',' ') }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Level today</label>
+          <select name="dependence">
+            {% for value, label in dependence_labels.items() %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Date</label>
+          <input type="date" name="logged_on" value="{{ today }}" required>
+        </div>
+        <button type="submit" data-busy-label="Saving...">Record</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if adl_trend %}
+<div class="card">
+  <h3>ADL trajectory</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Domain</th><th>Recorded levels (oldest &rarr; newest)</th><th>Change</th></tr></thead>
+      <tbody>
+      {% for domain, points in adl_trend.items() %}
+        <tr>
+          <td style="text-transform:capitalize">{{ domain.replace('_',' ') }}</td>
+          <td>
+            <div class="pill-list">
+            {% for p in points %}
+              <span class="badge {% if p.dependence == 2 %}high{% elif p.dependence == 1 %}moderate{% else %}low{% endif %}"
+                    title="{{ p.date }}">{{ p.dependence }}</span>
+            {% endfor %}
+            </div>
+          </td>
+          <td class="small">
+            {% set delta = points[-1].dependence - points[0].dependence %}
+            {% if delta < 0 %}<span class="badge low">improving</span>
+            {% elif delta > 0 %}<span class="badge high">regressing</span>
+            {% else %}<span class="badge neutral">stable</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if logs %}
+<div class="card">
+  <h3>Recent activity log</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date</th><th>Activity</th><th>Done</th><th>Difficulty</th><th>Minutes</th><th>Note</th></tr></thead>
+      <tbody>
+      {% for l in logs %}
+      <tr>
+        <td class="small mono">{{ l.logged_on }}</td>
+        <td class="small">{{ l.activity or 'general' }}</td>
+        <td>{% if l.completed %}<span class="badge low">yes</span>{% else %}<span class="badge high">no</span>{% endif %}</td>
+        <td class="small">{{ l.difficulty or '&mdash;' | safe }}</td>
+        <td class="small">{{ l.minutes or '&mdash;' | safe }}</td>
+        <td class="small muted">{{ l.note or '' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

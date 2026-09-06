@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}OT Support{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a href="#main" class="skip-link">Skip to main content</a>
+
+{% if request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+<header class="topbar">
+  <div class="brand">OT<span>Support</span></div>
+  <nav class="main" aria-label="Primary">
+    <a href="/" {% if request.url.path == '/' %}class="active" aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/triage" {% if '/triage' in request.url.path %}class="active" aria-current="page"{% endif %}>Triage</a>
+    <a href="/intake" {% if request.url.path.startswith('/intake') or request.url.path.startswith('/live') %}class="active" aria-current="page"{% endif %}>Intake</a>
+    <a href="/cohort" {% if '/cohort' in request.url.path %}class="active" aria-current="page"{% endif %}>Cohort</a>
+    <a href="/assess" {% if '/assess' in request.url.path %}class="active" aria-current="page"{% endif %}>Assess</a>
+    <a href="/models" {% if '/models' in request.url.path %}class="active" aria-current="page"{% endif %}>Models</a>
+    <a href="/drift" {% if '/drift' in request.url.path %}class="active" aria-current="page"{% endif %}>Drift</a>
+    <a href="/explore" {% if request.url.path.startswith('/explore') or request.url.path.startswith('/drafts') %}class="active" aria-current="page"{% endif %}>Explore</a>
+    <a href="/quality" {% if '/quality' in request.url.path %}class="active" aria-current="page"{% endif %}>Quality</a>
+    <a href="/data" {% if request.url.path.startswith('/data') %}class="active" aria-current="page"{% endif %}>Data</a>
+    <a href="/docs" {% if '/docs' in request.url.path %}class="active" aria-current="page"{% endif %}>Docs</a>
+    <a href="/settings" {% if '/settings' in request.url.path %}class="active" aria-current="page"{% endif %}>Settings</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="topmeta">
+    {% if principal and principal.authenticated %}
+      {{ principal.display_name }} <span class="badge neutral">{{ principal.role }}</span>
+      <form method="post" action="/logout" style="display:inline">
+        <button class="ghost small" type="submit">Sign out</button>
+      </form>
+    {% else %}
+      <a href="/login" class="small">Sign in</a>
+    {% endif %}
+  </div>
+</header>
+{% endif %}
+
+{% if not users_configured and request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+<div class="banner-danger" role="alert">
+  <strong>This application has no accounts and is open to anyone who can reach it.</strong>
+  It holds children's clinical records. <a href="/settings#users">Create the first account</a>
+  &mdash; sign-in becomes mandatory the moment you do.
+</div>
+{% endif %}
+
+<!-- Announced to screen readers as well as shown: assertive, because it is
+     always the direct result of something the user just did. -->
+<div class="toast-region" role="status" aria-live="assertive" aria-atomic="true">
+  {% if flash %}
+  <div class="toast toast-{{ flash.level }}" data-toast>
+    <span class="toast-icon" aria-hidden="true">{{ flash.icon }}</span>
+    <div class="toast-body">
+      <div class="toast-message">{{ flash.message }}</div>
+      {% if flash.detail %}<div class="toast-detail">{{ flash.detail }}</div>{% endif %}
+    </div>
+    <button type="button" class="toast-close" aria-label="Dismiss">&times;</button>
+  </div>
+  {% endif %}
+</div>
+
+<main id="main">
+  {% block content %}{% endblock %}
+</main>
+
+<footer>
+  Decision support for a qualified occupational therapist. The model ranks and flags;
+  the therapist decides. Not a diagnostic instrument.
+</footer>
+<script>
+(function () {
+  // --- toasts -------------------------------------------------------------
+  document.querySelectorAll('[data-toast]').forEach(function (toast) {
+    var close = function () {
+      toast.classList.add('toast-leaving');
+      setTimeout(function () { toast.remove(); }, 220);
+    };
+    toast.querySelector('.toast-close').addEventListener('click', close);
+    // Errors and warnings stay until dismissed; they usually need an action.
+    if (!/toast-(error|warning)/.test(toast.className)) {
+      setTimeout(close, 6000);
+    }
+  });
+
+  // --- destructive actions need an explicit yes ---------------------------
+  document.querySelectorAll('[data-confirm]').forEach(function (element) {
+    var form = element.closest('form');
+    (form || element).addEventListener('submit', function (event) {
+      if (!window.confirm(element.getAttribute('data-confirm'))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    });
+  });
+
+  // --- a click must visibly do something ----------------------------------
+  // Without this a slow POST looks like a dead button, and the honest user
+  // response to a dead button is to press it again.
+  document.querySelectorAll('form').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      // The button actually clicked - not the first one in the form. A form with
+      // Agree and Disagree has two submitters, and disabling the wrong one both
+      // lies to the user and drops the value the server needs.
+      var button = event.submitter
+        || form.querySelector('button[type=submit], button:not([type])');
+      if (!button || button.dataset.busy) { return; }
+      // Let the browser run validation first.
+      if (form.checkValidity && !form.checkValidity()) { return; }
+
+      // A disabled button contributes nothing to the submission, so a named
+      // submitter's value has to be carried separately or the field arrives
+      // missing and the request fails validation.
+      if (button.name) {
+        var carried = document.createElement('input');
+        carried.type = 'hidden';
+        carried.name = button.name;
+        carried.value = button.value;
+        form.appendChild(carried);
+      }
+      button.dataset.busy = '1';
+      button.dataset.idleLabel = button.textContent;
+      button.textContent = button.getAttribute('data-busy-label') || 'Working...';
+      button.classList.add('is-busy');
+      button.disabled = true;
+      // Re-enable if the page is restored from the back/forward cache.
+      setTimeout(function () {
+        if (!button.isConnected) { return; }
+        button.disabled = false;
+        button.classList.remove('is-busy');
+        button.textContent = button.dataset.idleLabel;
+        delete button.dataset.busy;
+      }, 15000);
+    });
+  });
+
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) { return; }
+    document.querySelectorAll('button.is-busy').forEach(function (button) {
+      button.disabled = false;
+      button.classList.remove('is-busy');
+      if (button.dataset.idleLabel) { button.textContent = button.dataset.idleLabel; }
+      delete button.dataset.busy;
+    });
+  });
+})();
+</script>
+</body>
+</html>
