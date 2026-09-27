@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - OT Support{% endblock %}
+{% block content %}
+
+<h1>Clinic overview</h1>
+<p class="lede">Assessment cohort, model status, and the children whose home programme has gone quiet.</p>
+
+{% if n_quarantined %}
+<div class="notice warn">
+  <strong>{{ n_quarantined }} of {{ n_total }} records ({{ quarantine_pct }}%) are quarantined</strong>
+  Every clinical item in these records sits at the form default and no attendance
+  follows them &mdash; they are data-migration stubs, not assessments. They are excluded
+  from all training. <a href="/quality">See the quality report</a>.
+</div>
+{% endif %}
+
+<div class="grid cols-4">
+  <div class="stat">
+    <div class="value">{{ n_analysis }}</div>
+    <div class="label">Children available for modelling</div>
+    <div class="sub">{{ n_total }} records ingested</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ age_median or '-' }}</div>
+    <div class="label">Median age (months)</div>
+    <div class="sub">Early-intervention population</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ monitoring.children_monitored }}</div>
+    <div class="label">On a home programme</div>
+    <div class="sub">{{ monitoring.activity_logs }} activity logs recorded</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ monitoring.adl_checkins }}</div>
+    <div class="label">ADL check-ins</div>
+    <div class="sub">Longitudinal data being built</div>
+  </div>
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+
+  <div class="card">
+    <h2>Diagnosis mix</h2>
+    {% if dx_counts %}
+      {% for name, count in dx_counts.items() %}
+      <div class="bar-row">
+        <div class="name">{{ name }}</div>
+        <div class="bar">
+          <i style="width: {{ (count / dx_max * 100) | round(1) }}%"></i>
+        </div>
+        <div class="raw">{{ count }}</div>
+      </div>
+      {% endfor %}
+      <p class="small muted" style="margin-top:12px">
+        Clustered from free-text impressions. Children can carry more than one code.
+      </p>
+    {% else %}
+      <div class="empty">No diagnosis data.</div>
+    {% endif %}
+  </div>
+
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+
+  <div class="card">
+    <h2>Children needing a call</h2>
+
+    {% if call_children %}
+      {% for child in call_children %}
+        <div style="padding:12px 0; border-bottom:1px solid var(--border)">
+          <strong>{{ child.child_name }}</strong>
+          <div class="small muted">{{ child.display_ref }}</div>
+
+          {% for reason in child.call_reasons %}
+            <div class="small">• {{ reason }}</div>
+          {% endfor %}
+
+          <div style="margin-top:8px">
+            <span class="badge accent">CALL NEEDED</span>
+            <a href="/live/{{ child.child_id }}"
+               class="small"
+               style="margin-left:8px">
+              Open child
+            </a>
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">
+        No children currently need a call.
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>At risk of disengagement</h2>
+
+    {% if disengagement_children %}
+      {% for child in disengagement_children %}
+        <div style="padding:12px 0; border-bottom:1px solid var(--border)">
+          <strong>{{ child.child_name }}</strong>
+          <div class="small muted">{{ child.display_ref }}</div>
+
+          {% if child.disengagement_level == "HIGH" %}
+            <span class="badge accent">HIGH</span>
+          {% else %}
+            <span class="badge neutral">WATCH</span>
+          {% endif %}
+
+          {% for signal in child.risk_signals %}
+            <div class="small">• {{ signal }}</div>
+          {% endfor %}
+
+          <div style="margin-top:8px">
+            <a href="/live/{{ child.child_id }}" class="small">
+              Open child
+            </a>
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">
+        No children are currently flagged.
+      </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<h2>Models</h2>
+{% if models %}
+<div class="grid cols-2">
+  {% for m in models %}
+  <div class="card">
+    <div class="row-between">
+      <div>
+        <div class="pred name">{{ m.name.replace('_', ' ') }}</div>
+        <div class="small muted">{{ m.kind }} &middot; n = {{ m.n }}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="pred score">{{ m.headline }}</div>
+        <div class="small muted">{{ m.metric }}</div>
+      </div>
+    </div>
+    <p class="desc small muted" style="margin-top:10px">{{ m.description }}</p>
+    {% if m.f1 %}
+    <div class="grid cols-3" style="gap:8px;margin-top:10px">
+      <div><div class="mono" style="font-size:15px;font-weight:650">{{ m.f1 }}</div>
+           <div class="small muted">F1</div></div>
+      <div><div class="mono" style="font-size:15px;font-weight:650">{{ m.precision }}</div>
+           <div class="small muted">precision</div></div>
+      <div><div class="mono" style="font-size:15px;font-weight:650">{{ m.recall }}</div>
+           <div class="small muted">recall</div></div>
+    </div>
+    {% endif %}
+    {% if m.null %}
+    <div class="small muted" style="border-top:1px dashed var(--border);padding-top:8px;margin-top:8px">
+      Shuffled-label null: {{ m.null }} &mdash; the score this recipe reaches on noise.
+    </div>
+    {% endif %}
+    <div class="pill-list" style="margin-top:10px">
+      {% if m.kind == 'binary' %}<a href="/models/{{ m.name }}/performance" class="small">Precision / recall / ROC &rarr;</a>{% endif %}
+      <a href="/models/{{ m.name }}" class="small">Model card &rarr;</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  No models trained yet. Run <code class="mono">python -m otsupport.cli train --source {{ source }}</code>
+</div>
+{% endif %}
+
+{% endblock %}

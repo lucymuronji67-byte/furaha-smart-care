@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <h1>{{ title }}</h1>
+  <a href="/docs" class="small">&larr; All documentation</a>
+</div>
+
+<div class="pill-list" style="margin-bottom:18px">
+  {% for p in pages %}
+    {% if p.slug == slug %}
+      <span class="badge accent">{{ p.title }}</span>
+    {% else %}
+      <a href="/docs/{{ p.slug }}" class="badge neutral">{{ p.title }}</a>
+    {% endif %}
+  {% endfor %}
+</div>
+
+<div class="card card-body">{{ body_html | safe }}</div>
+
+{% endblock %}

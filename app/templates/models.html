@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Models - OT Support{% endblock %}
+{% block content %}
+<h1>Models</h1>
+<p class="lede">Every model ships with a card stating what it was trained on, how well it does against an honest baseline, and what it must not be used for.</p>
+<div class="grid cols-2">
+{% for c in cards %}
+  <div class="card">
+    <div class="row-between">
+      <div class="pred name">{{ c.name.replace('_',' ') }}</div>
+      <span class="badge neutral">{{ c.kind }}</span>
+    </div>
+    <p class="small muted" style="margin-top:8px">{{ c.description }}</p>
+    {% if c.exists %}
+      <a href="/models/{{ c.name }}" class="small">Read the model card &rarr;</a>
+    {% else %}
+      <span class="small muted">Not trained yet.</span>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,58 @@
+# ---- Never commit: identifiable or re-identifying data ----
+furaha_combined_modeling_dataset.csv
+data/restricted/
+data/.deident_salt
+data/.session_secret
+data/monitoring.sqlite3
+data/live.sqlite3
+data/live.sqlite3-wal
+data/live.sqlite3-shm
+data/monitoring.sqlite3-wal
+data/monitoring.sqlite3-shm
+data/backups/
+data/uploads/
+clinic_export.json
+.env
+*_id_map.csv
+*_deidentified.csv
+
+# Processed data and fitted artefacts
+data/processed/
+models/
+reports/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- Local development backups and temporary files ----
+*.backup
+*.backup_edit
+*.before_dob_update
+*.before_master
+
+# Temporary SQLite databases
+tmp_*.sqlite3
+
+# Temporary Excel exports
+tmp_*.xlsx
+verify_*.xlsx
+
+# Local development data
+data/live_before_phone_migration.sqlite3
+
+# Local IDE configuration
+.vscode/
+
+# Local static/development assets
+app/static/images/

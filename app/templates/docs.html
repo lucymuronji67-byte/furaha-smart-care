@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Documentation - OT Support{% endblock %}
+{% block content %}
+
+<h1>Documentation</h1>
+<p class="lede">How the system reaches a prediction, how it was validated, and how to point it at a different clinic's data.</p>
+
+<div class="grid cols-2">
+  {% for p in pages %}
+  <div class="card">
+    <div class="pred name">{{ p.title }}</div>
+    <a href="/docs/{{ p.slug }}" class="small" style="display:inline-block;margin-top:8px">Read &rarr;</a>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Modelling targets</h2>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Target</th><th>Kind</th><th>What it is</th></tr></thead>
+      <tbody>
+      {% for t in targets %}
+        <tr>
+          <td><a href="/models/{{ t.name }}" class="mono">{{ t.name }}</a></td>
+          <td><span class="badge neutral">{{ t.kind }}</span></td>
+          <td class="small muted">{{ t.description }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:12px">
+    Deliberately absent: "does this child need OT?". Every child in an OT clinic
+    dataset was already referred to OT, so that label has no negative class.
+  </p>
+</div>
+
+<h2>Adapters and normalizers</h2>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Registered adapters</h3>
+    <div class="pill-list">
+      {% for a in adapters %}<span class="badge accent mono">{{ a }}</span>{% endfor %}
+    </div>
+    <p class="small muted" style="margin-top:12px">
+      One YAML per clinic. Adding a site requires no Python changes.
+      See <a href="/docs/03-new-dataset">Working with a different dataset</a>.
+    </p>
+  </div>
+  <div class="card">
+    <h3>Value normalizers</h3>
+    <div class="pill-list">
+      {% for n in normalizers %}<span class="badge neutral mono">{{ n }}</span>{% endfor %}
+    </div>
+    <p class="small muted" style="margin-top:12px">
+      Referenced by name from adapter YAML, so a new dataset can reuse them
+      without touching Python.
+    </p>
+  </div>
+</div>
+
+<h2>Data dictionary</h2>
+<p class="lede small">Generated from <code class="mono">otsupport/schema.py</code> at request time, so it cannot drift out of date.</p>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Canonical column</th><th>Group</th><th>Type</th><th>Note</th></tr></thead>
+      <tbody>
+      {% for r in dictionary %}
+        <tr>
+          <td class="mono small">{{ r.column }}</td>
+          <td class="small muted">{{ r.group }}</td>
+          <td class="small">{{ r.type }}</td>
+          <td class="small muted">{{ r.note }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

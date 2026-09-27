@@ -1,0 +1,229 @@
+source: furaha_v1
+site: furaha
+notes: >
+  Furaha paediatric OT clinics, initial-assessment export (2022-2026).
+  Severity is encoded 0.0 typical -> 1.0 most impaired throughout.
+  Sensory scales are coded as deviation from "Good" in either direction,
+  because both hyper- and hypo-responsiveness indicate a support need.
+  IMPORTANT: ~38% of rows in this export are data-migration stubs sitting at
+  the form default on every clinical item. The quality gate detects and
+  quarantines them; see reports/quality_*.json.
+
+identity:
+  id_column: FurahaAdmissionsAllClinics_Id
+
+# Removed by `otsupport deident` before any modelling or sharing.
+pii_columns:
+  - ChildsName_First
+  - ChildsName_Last
+  - GuardianParticulars_First
+  - GuardianParticulars_Last
+  - AdmissionNumber
+  - Signature
+  - AssessedBy_First
+  - AssessedBy_Last
+  - Residence_City
+  - Residence_State
+
+fields:
+  # ---- child descriptors -------------------------------------------------
+  - to: child.date_of_birth
+    from: DateOfBirth2
+    normalize: date
+  - to: child.assessed_on
+    from: DateOfAssessment
+    normalize: date
+  - to: child.admitted_on
+    from: Entry_DateCreated
+    normalize: date
+  - to: child.guardian_relationship
+    from: Relationship
+    normalize: passthrough
+  - to: child.delivery_mode
+    from: MedicalHistories_FormOfDelivery
+    normalize: passthrough
+  - to: child.payment_status
+    from: Assessment
+    normalize: passthrough
+
+  # ---- gross motor -------------------------------------------------------
+  - to: perf.gross_motor.head_control
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_HeadControl
+    values: {Achieved: 0.0, Partial: 0.5, Not Achieved: 1.0}
+  - to: perf.gross_motor.trunk_stability
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_TrunkStablity
+    values: {Achieved: 0.0, Not Achieved: 1.0}
+  - to: perf.gross_motor.rolling_over
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_RollingOver
+    values: {Full: 0.0, Half way: 0.5, Not rolling: 1.0}
+  - to: perf.gross_motor.sitting
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_Sitting
+    values: {Independent: 0.0, With support: 0.5, Not Sitting: 1.0}
+  - to: perf.gross_motor.crawling
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_Crawling
+    values: {Achieved: 0.0, Not Achieved: 1.0}
+  - to: perf.gross_motor.standing
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_Standing
+    values: {Independent: 0.0, With support: 0.5, Not standing: 1.0}
+  - to: perf.gross_motor.walking
+    from: OccupationalPerformanceAreas_DevelopmentalComponents_GrossMotor_Walking
+    values: {Independent: 0.0, With Support: 0.5, Not walking: 1.0}
+
+  # ---- fine motor --------------------------------------------------------
+  - to: perf.fine_motor.eye_tracking
+    from: OccupationalPerformanceAreas_FineMotor_EyeTracking
+    values: {Past midline: 0.0, Not past midline: 1.0}
+  - to: perf.fine_motor.eye_hand_coordination
+    from: OccupationalPerformanceAreas_FineMotor_EyeHandCordination
+    values: {Good: 0.0, Average: 0.5, Poor: 1.0}
+  - to: perf.fine_motor.bilateral_hand_use
+    from: OccupationalPerformanceAreas_FineMotor_BilateralHandUse
+    values: {Good: 0.0, Average: 0.5, Poor: 1.0}
+  - to: perf.fine_motor.grasp
+    from: OccupationalPerformanceAreas_FineMotor_Grasp
+    values: {Good: 0.0, Average: 0.5, Poor: 1.0}
+  - to: perf.fine_motor.manipulation
+    from: OccupationalPerformanceAreas_FineMotor_Manipulation
+    values: {Good: 0.0, Average: 0.5, Poor: 1.0}
+  - to: perf.fine_motor.release
+    from: OccupationalPerformanceAreas_FineMotor_Release
+    values: {Good: 0.0, Average: 0.5, Poor: 1.0}
+  - to: perf.fine_motor.muscle_tone
+    from: OccupationalPerformanceAreas_FineMotor_MuscleTone_MuscleToneDescription
+    values: {Normal: 0.0, Fluctuacting: 0.5, Hypotonic: 1.0, Hypertonic: 1.0}
+
+  # ---- sensory processing (deviation from "Good" in either direction) -----
+  - to: perf.sensory.auditory
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_Auditory
+    values:
+      Good: 0.0
+      Moderate: 0.5
+      Hyperactive: 1.0
+      Hypoactive: 1.0
+      Hyporactive: 1.0
+  - to: perf.sensory.vestibular
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_Vestibular
+    values:
+      Good: 0.0
+      Sensory Discrimination: 0.5
+      Seeking: 1.0
+      Sensory Seeking: 1.0
+      Over responsive: 1.0
+      Under Responsive: 1.0
+  - to: perf.sensory.visual
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_Visual
+    values:
+      Good: 0.0
+      Moderate: 0.5
+      Over stimulated: 1.0
+      Under stimulated: 1.0
+  - to: perf.sensory.tactile
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_Tactile
+    values:
+      Good: 0.0
+      Hyper sensitive: 1.0
+      Hypo sensitive: 1.0
+
+  # ---- activities of daily living (free text -> ordered dependence) -------
+  - to: adl.feeding
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_FeedingEating
+    normalize: dependence
+  - to: adl.dressing
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_GroomingDressingSkills
+    normalize: dependence
+  - to: adl.toileting
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_Toileting
+    normalize: dependence
+  - to: adl.hygiene
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_HygieneSkills
+    normalize: dependence
+  - to: adl.communication
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_CommunicationSkills
+    normalize: dependence
+  - to: adl.play_leisure
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_PlayLeisure
+    normalize: dependence
+  - to: adl.school
+    from: OccupationalPerformanceAreas_FineMotor_Sensory_ActivitiesOfDailyLiving_School
+    normalize: dependence
+
+  # ---- comorbid problem flags -------------------------------------------
+  - to: flag.hearing
+    from: HearingProblems
+    normalize: yesno
+  - to: flag.speaking
+    from: SpeakingProblems
+    normalize: yesno
+  - to: flag.physical
+    from: PhysicalProblems
+    normalize: yesno
+  - to: flag.psychological
+    from: PsychologicalProblems
+    normalize: yesno
+  - to: flag.skin
+    from: SkinProblems
+    normalize: yesno
+  - to: flag.allergy
+    from: Allergies
+    normalize: yesno
+
+  # ---- outcomes ----------------------------------------------------------
+  - to: outcome.referral
+    from: IdentifiedNeedForOccupationalTherapy_RefferalToFolowUpServiceAlsoRecommended
+    normalize: yesno
+  - to: outcome.total_sessions
+    from: total_sessions
+    normalize: numeric
+  - to: outcome.days_in_care
+    from: treatment_span_days
+    normalize: numeric
+  - to: outcome.days_since_last_visit
+    from: days_since_last_visit
+    normalize: numeric
+  - to: outcome.has_attendance
+    from: has_attendance_record
+    normalize: yesno
+
+  # ---- narrative fields kept for the clinician-facing views only ---------
+  - to: text.chief_complaint
+    from: ChiefComplainConcernsExpectations
+    normalize: passthrough
+  - to: text.ot_problems
+    from: OTProblemsIdentified
+    normalize: passthrough
+  - to: text.intervention_plan
+    from: InterventionPlan
+    normalize: passthrough
+  - to: text.home_programme
+    from: HomeProgramme
+    normalize: passthrough
+  - to: text.diagnosis_raw
+    from: DXOTImpression
+    normalize: passthrough
+
+multilabel:
+  - from: DXOTImpression
+    normalize: dx_cluster
+    prefix: "dx."
+    codes:
+      - cerebral_palsy
+      - autism_spectrum
+      - developmental_delay
+      - down_syndrome
+      - adhd
+      - hydrocephalus
+      - speech_language
+      - neuromuscular
+      - spina_bifida
+      - other
+
+derived:
+  - to: child.age_months
+    op: months_between
+    args: {start: child.date_of_birth, end: child.assessed_on}
+  # Disengagement event: no contact for more than 90 days. Encoded here rather
+  # than trusted from the source `likely_dropout` column, which is a threshold
+  # on days_since_last_visit and therefore circular with it.
+  - to: outcome.disengaged
+    op: threshold
+    args: {column: outcome.days_since_last_visit, above: 90}
