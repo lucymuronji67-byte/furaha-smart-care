@@ -13,6 +13,7 @@ the power cuts the deployment context actually has.
 """
 from __future__ import annotations
 
+from asyncio import log
 import hashlib
 import json
 import secrets
@@ -23,20 +24,42 @@ from typing import Any, Iterator
 
 from app.clock import days_since as _days_since, stamp, today
 from app.paths import db_path
+from otsupport import schema
 
 # Redirectable so a test run can never write to a real clinic database.
 LIVE_DB = db_path("live.sqlite3")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS child (
-    child_id      TEXT PRIMARY KEY,
-    display_ref   TEXT,
-    site          TEXT NOT NULL DEFAULT 'furaha',
-    date_of_birth TEXT,
-    sex           TEXT,
-    guardian_relationship TEXT,
-    delivery_mode TEXT,
-    payment_status TEXT,
+    child_id                 TEXT PRIMARY KEY,
+    child_name               TEXT,
+    display_ref              TEXT,
+    site                     TEXT NOT NULL DEFAULT 'furaha',
+    date_of_birth            TEXT,
+    sex                      TEXT,
+    guardian_relationship    TEXT,
+    guardian_phone           TEXT,
+    delivery_mode            TEXT,
+    payment_status           TEXT,
+    created_at               TEXT NOT NULL,
+    created_by               TEXT,
+    active                   INTEGER NOT NULL DEFAULT 1,
+    consent_data_use         INTEGER NOT NULL DEFAULT 0,
+    consent_decision_support INTEGER NOT NULL DEFAULT 0,
+    consent_recorded_on      TEXT,
+    consent_recorded_by      TEXT,
+    call_status              TEXT NOT NULL DEFAULT 'needs_call',
+    call_needed              INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS visit (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    child_id      TEXT NOT NULL,
+    visited_on    TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'therapy',
+    attended      INTEGER NOT NULL DEFAULT 1,
+    status        TEXT NOT NULL DEFAULT 'attended',
+    note          TEXT,
     created_at    TEXT NOT NULL,
     created_by    TEXT,
     active        INTEGER NOT NULL DEFAULT 1,
@@ -56,16 +79,6 @@ CREATE TABLE IF NOT EXISTS assessment (
     notes         TEXT,
     created_at    TEXT NOT NULL,
     FOREIGN KEY (child_id) REFERENCES child(child_id)
-);
-
-CREATE TABLE IF NOT EXISTS visit (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    child_id      TEXT NOT NULL,
-    visited_on    TEXT NOT NULL,
-    kind          TEXT NOT NULL DEFAULT 'therapy',
-    attended      INTEGER NOT NULL DEFAULT 1,
-    note          TEXT,
-    created_at    TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS audit (
@@ -155,61 +168,156 @@ CONSENT_COLUMNS = {
     "consent_recorded_on": "TEXT",
     "consent_recorded_by": "TEXT",
 }
-
-
+CHILD_EXTRA_COLUMNS = {
+    "child_name": "TEXT",
+    "guardian_phone": "TEXT",
+    "age": "TEXT",
+    "severity": "TEXT",
+    "diagnosis": "TEXT",
+}
+VISIT_COLUMNS = {
+    "status": "TEXT NOT NULL DEFAULT 'attended'",
+}
 def init_db(path: Path = LIVE_DB) -> None:
     with connect(path) as conn:
         conn.executescript(SCHEMA)
-        # Databases created before consent tracking existed get the columns
-        # added rather than rebuilt - a clinic must not lose records to an upgrade.
-        existing = {r["name"] for r in conn.execute("PRAGMA table_info(child)")}
-        for column, definition in CONSENT_COLUMNS.items():
-            if existing and column not in existing:
-                conn.execute(f"ALTER TABLE child ADD COLUMN {column} {definition}")
 
+        # Add columns needed by newer versions without rebuilding
+        # the database or deleting existing clinic records.
 
+        # Child table migrations
+        existing_child = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(child)")
+        }
+
+        for column, definition in {
+            **CONSENT_COLUMNS,
+            **CHILD_EXTRA_COLUMNS,
+            "call_status": "TEXT NOT NULL DEFAULT 'needs_call'",
+            "call_needed": "INTEGER NOT NULL DEFAULT 0",
+        }.items():
+            if column not in existing_child:
+                conn.execute(
+                    f"ALTER TABLE child ADD COLUMN {column} {definition}"
+                )
+
+        # Visit table migrations
+        existing_visit = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(visit)")
+        }
+
+        for column, definition in VISIT_COLUMNS.items():
+            if column not in existing_visit:
+                conn.execute(
+                    f"ALTER TABLE visit ADD COLUMN {column} {definition}"
+                )
 # ---------------------------------------------------------------------------
 # Identifiers
 # ---------------------------------------------------------------------------
+def new_child_id(display_ref: str = "", path: Path = LIVE_DB) -> str:
+    """Create a pseudonymous child ID using the clinic reference prefix."""
 
-def new_child_id(path: Path = LIVE_DB) -> str:
-    """Pseudonymous from birth.
+    allowed_prefixes = (
+        "FCLA",
+        "FCKOR",
+        "FCLO",
+        "FCLON",
+        "FCMK",
+        "FCME",
+        "GS",
+    )
 
-    A child registered in this system never gets a name-derived id, so the live
-    store carries no direct identifier even before de-identification runs.
-    """
+    prefix = "FCME"
+
+    for allowed in allowed_prefixes:
+        if display_ref.upper().startswith(allowed + "/"):
+            prefix = allowed
+            break
+
     with connect(path) as conn:
         while True:
-            candidate = "OT-L" + secrets.token_hex(5).upper()
+            candidate = prefix + "-" + secrets.token_hex(5).upper()
+
             exists = conn.execute(
-                "SELECT 1 FROM child WHERE child_id = ?", (candidate,)).fetchone()
+                "SELECT 1 FROM child WHERE child_id = ?",
+                (candidate,),
+            ).fetchone()
+
             if not exists:
                 return candidate
 
-
 # ---------------------------------------------------------------------------
 # Children and assessments
-# ---------------------------------------------------------------------------
+def register_child(
+    display_ref: str = "",
+    child_name: str = "",
+    age: str = "",
+    severity: str = "",
+    diagnosis: str = "",
+    date_of_birth: str | None = None,
+    sex: str | None = None,
+    guardian_relationship: str = "",
+    guardian_phone: str = "",
+    delivery_mode: str = "",
+    payment_status: str = "",
+    site: str = "furaha",
+    actor: str = "",
+    path: Path = LIVE_DB,
+) -> str:
+    child_id = new_child_id(display_ref, path)
 
-def register_child(display_ref: str = "", date_of_birth: str | None = None,
-                   sex: str | None = None, guardian_relationship: str = "",
-                   delivery_mode: str = "", payment_status: str = "",
-                   site: str = "furaha", actor: str = "",
-                   path: Path = LIVE_DB) -> str:
-    child_id = new_child_id(path)
     with connect(path) as conn:
         conn.execute(
-            "INSERT INTO child (child_id, display_ref, site, date_of_birth, sex,"
-            " guardian_relationship, delivery_mode, payment_status, created_at,"
-            " created_by) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (child_id, display_ref, site, date_of_birth, sex, guardian_relationship,
-             delivery_mode, payment_status,
-             stamp(), actor),
+            """
+            INSERT INTO child (
+                child_id,
+                child_name,
+                display_ref,
+                site,
+                age,
+                severity,
+                diagnosis,
+                date_of_birth,
+                sex,
+                guardian_relationship,
+                guardian_phone,
+                delivery_mode,
+                payment_status,
+                created_at,
+                created_by
+            )
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                child_id,
+                child_name,
+                display_ref,
+                site,
+                age,
+                severity,
+                diagnosis,
+                date_of_birth,
+                sex,
+                guardian_relationship,
+                guardian_phone,
+                delivery_mode,
+                payment_status,
+                stamp(),
+                actor,
+            ),
         )
-    log(actor, "child.register", child_id, f"ref={display_ref}", path=path)
+
+    log(
+        actor,
+        "child.register",
+        child_id,
+        f"ref={display_ref}",
+        path=path,
+    )
+
     return child_id
-
-
 def get_child(child_id: str, path: Path = LIVE_DB) -> dict[str, Any] | None:
     with connect(path) as conn:
         row = conn.execute(
@@ -221,6 +329,99 @@ def list_children(path: Path = LIVE_DB) -> list[dict[str, Any]]:
     with connect(path) as conn:
         return [dict(r) for r in conn.execute(
             "SELECT * FROM child WHERE active = 1 ORDER BY created_at DESC")]
+
+
+def monitoring_snapshot(path: Path = LIVE_DB) -> dict[str, dict[str, Any]]:
+    """Fetch the monitoring inputs for every active child in three queries.
+
+    Dashboard and triage must not open a new SQLite connection for every
+    child.  Keeping this aggregation here makes those pages scale with the
+    database, rather than with the number of children on the caseload.
+    """
+    with connect(path) as conn:
+        children = [dict(row) for row in conn.execute(
+            "SELECT * FROM child WHERE active = 1 ORDER BY created_at DESC"
+        )]
+        visits = {
+            row["child_id"]: dict(row)
+            for row in conn.execute("""
+                SELECT child_id,
+                    SUM(status = 'attended') AS attended,
+                    SUM(status = 'missed') AS missed,
+                    SUM(status = 'planned') AS planned,
+                    SUM(status = 'cancelled') AS cancelled,
+                    MAX(CASE WHEN status = 'attended' THEN visited_on END) AS last_attended
+                FROM visit GROUP BY child_id
+            """)
+        }
+        assessments = [dict(row) for row in conn.execute("""
+            SELECT child_id, payload, predictions
+            FROM assessment
+            ORDER BY child_id, assessed_on ASC, id ASC
+        """)]
+
+    histories: dict[str, list[dict[str, Any]]] = {}
+    for assessment in assessments:
+        assessment["payload"] = json.loads(assessment["payload"] or "{}")
+        assessment["predictions"] = json.loads(assessment["predictions"] or "[]")
+        history = histories.setdefault(assessment["child_id"], [])
+        history.append(assessment)
+        if len(history) > 2:
+            del history[0]
+
+    return {
+        child["child_id"]: {
+            "child": child,
+            "history": histories.get(child["child_id"], []),
+            "summary": visits.get(child["child_id"], {}),
+            "last_attended": visits.get(child["child_id"], {}).get("last_attended"),
+        }
+        for child in children
+    }
+
+
+def set_call_status(child_id: str, status: str, actor: str = "", path: Path = LIVE_DB) -> None:
+    normalized = str(status or "needs_call").strip().lower()
+    if normalized not in {"needs_call", "done"}:
+        normalized = "needs_call"
+
+    with connect(path) as conn:
+        conn.execute(
+            "UPDATE child SET call_status = ?, call_needed = ? WHERE child_id = ?",
+            (normalized, 1 if normalized == "needs_call" else 0, child_id),
+        )
+    log(actor, "child.call_flag", child_id, f"call_status={normalized}", path=path)
+
+
+def update_child_date_of_birth(
+    child_id: str,
+    date_of_birth: str | None,
+    actor: str = "",
+    path: Path = LIVE_DB,
+) -> bool:
+    """Update the date of birth for an existing child."""
+
+    with connect(path) as conn:
+        cur = conn.execute(
+            "UPDATE child SET date_of_birth = ? WHERE child_id = ?",
+            (date_of_birth or None, child_id),
+        )
+        updated = cur.rowcount > 0
+
+    if updated:
+        log(
+            actor,
+            "child.date_of_birth.update",
+            child_id,
+            f"date_of_birth={date_of_birth or ''}",
+            path=path,
+        )
+
+    return updated
+
+
+def set_call_needed_flag(child_id: str, value: bool, actor: str = "", path: Path = LIVE_DB) -> None:
+    set_call_status(child_id, "needs_call" if value else "done", actor=actor, path=path)
 
 
 def save_assessment(child_id: str, payload: dict[str, Any],
@@ -238,6 +439,49 @@ def save_assessment(child_id: str, payload: dict[str, Any],
         assessment_id = int(cur.lastrowid)
     log(assessed_by, "assessment.save", child_id, f"id={assessment_id}", path=path)
     return assessment_id
+
+
+def update_assessment(
+    assessment_id: int,
+    child_id: str,
+    payload: dict[str, Any],
+    predictions: list[dict] | None = None,
+    assessed_on: str | None = None,
+    assessed_by: str = "",
+    notes: str = "",
+    path: Path = LIVE_DB,
+) -> bool:
+    """Update an existing assessment without creating a new record."""
+
+    with connect(path) as conn:
+        cur = conn.execute(
+            "UPDATE assessment SET "
+            "assessed_on = ?, assessed_by = ?, payload = ?, "
+            "predictions = ?, notes = ? "
+            "WHERE id = ? AND child_id = ?",
+            (
+                assessed_on or today().isoformat(),
+                assessed_by,
+                json.dumps(payload),
+                json.dumps(predictions or []),
+                notes,
+                assessment_id,
+                child_id,
+            ),
+        )
+        updated = cur.rowcount > 0
+
+    if updated:
+        log(
+            assessed_by,
+            "assessment.update",
+            child_id,
+            f"id={assessment_id}",
+            path=path,
+        )
+
+    return updated
+
 
 
 def latest_assessment(child_id: str, path: Path = LIVE_DB) -> dict[str, Any] | None:
@@ -281,10 +525,50 @@ def all_assessments(path: Path = LIVE_DB) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Visits
 # ---------------------------------------------------------------------------
+def record_visit(
+    child_id: str,
+    visited_on: str,
+    kind: str = "therapy",
+    attended: bool = True,
+    note: str = "",
+    actor: str = "",
+    status: str | None = None,
+    path: Path = LIVE_DB,
+) -> int:
+    if status is None:
+        status = "attended" if attended else "missed"
 
-def record_visit(child_id: str, visited_on: str, kind: str = "therapy",
-                 attended: bool = True, note: str = "", actor: str = "",
-                 path: Path = LIVE_DB) -> int:
+    if status not in {"planned", "attended", "missed", "cancelled"}:
+        raise ValueError(f"Invalid visit status: {status}")
+
+    attended_value = 1 if status == "attended" else 0
+
+    with connect(path) as conn:
+        cur = conn.execute(
+            "INSERT INTO visit "
+            "(child_id, visited_on, kind, attended, status, note, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                child_id,
+                visited_on,
+                kind,
+                attended_value,
+                status,
+                note,
+                stamp(),
+            ),
+        )
+        visit_id = int(cur.lastrowid)
+
+    log(
+        actor,
+        "visit.record",
+        child_id,
+        f"{visited_on} status={status}",
+        path=path,
+    )
+
+    return visit_id
     with connect(path) as conn:
         cur = conn.execute(
             "INSERT INTO visit (child_id, visited_on, kind, attended, note, created_at)"
@@ -294,7 +578,69 @@ def record_visit(child_id: str, visited_on: str, kind: str = "therapy",
         visit_id = int(cur.lastrowid)
     log(actor, "visit.record", child_id, f"{visited_on} attended={attended}", path=path)
     return visit_id
+def upcoming_sessions(
+    child_id: str,
+    limit: int = 10,
+    path: Path = LIVE_DB,
+) -> list[dict[str, Any]]:
+    with connect(path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM visit "
+            "WHERE child_id = ? "
+            "AND status = 'planned' "
+            "AND visited_on >= ? "
+            "ORDER BY visited_on ASC "
+            "LIMIT ?",
+            (child_id, today().isoformat(), limit),
+        ).fetchall()
 
+    return [dict(r) for r in rows]
+
+
+def recent_sessions(
+    child_id: str,
+    limit: int = 20,
+    path: Path = LIVE_DB,
+) -> list[dict[str, Any]]:
+    with connect(path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM visit "
+            "WHERE child_id = ? "
+            "AND status IN ('attended', 'missed', 'cancelled') "
+            "ORDER BY visited_on DESC, id DESC "
+            "LIMIT ?",
+            (child_id, limit),
+        ).fetchall()
+
+    return [dict(r) for r in rows]
+
+
+def session_summary(
+    child_id: str,
+    path: Path = LIVE_DB,
+) -> dict[str, Any]:
+    with connect(path) as conn:
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'attended' THEN 1 ELSE 0 END) AS attended,
+                SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS missed,
+                SUM(CASE WHEN status = 'planned' THEN 1 ELSE 0 END) AS planned,
+                SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled
+            FROM visit
+            WHERE child_id = ?
+            """,
+            (child_id,),
+        ).fetchone()
+
+    return {
+        "total": int(row["total"] or 0),
+        "attended": int(row["attended"] or 0),
+        "missed": int(row["missed"] or 0),
+        "planned": int(row["planned"] or 0),
+        "cancelled": int(row["cancelled"] or 0),
+    }
 
 def visit_summary(child_id: str, path: Path = LIVE_DB) -> dict[str, Any]:
     with connect(path) as conn:
@@ -311,23 +657,31 @@ def visit_summary(child_id: str, path: Path = LIVE_DB) -> dict[str, Any]:
 # Caregiver check-in tokens
 # ---------------------------------------------------------------------------
 
-def create_checkin_token(child_id: str, label: str = "", actor: str = "",
-                         path: Path = LIVE_DB) -> str:
+# Caregiver check-in tokens
+# ---------------------------------------------------------------------------
+
+def create_checkin_token(
+    child_id: str,
+    label: str = "",
+    actor: str = "",
+    path: Path = LIVE_DB,
+) -> str:
     """A caregiver-facing link that needs no account.
 
     A parent with a shared phone and patchy data cannot be asked to hold a
     password. The token is per-child, revocable, and grants only the ability to
-    log that child's home programme - never to read the clinical record.
-    """
+    log that child's home programme - never to read the clinical record."""
     token = secrets.token_urlsafe(24)
+
     with connect(path) as conn:
         conn.execute(
-            "INSERT INTO checkin_token (token, child_id, label, created_at)"
-            " VALUES (?,?,?,?)",
-            (token, child_id, label, stamp()))
+            "INSERT INTO checkin_token (token, child_id, label, created_at) "
+            "VALUES (?,?,?,?)",
+            (token, child_id, label, stamp()),
+        )
+
     log(actor, "checkin.token.create", child_id, label, path=path)
     return token
-
 
 def resolve_checkin_token(token: str, path: Path = LIVE_DB) -> str | None:
     with connect(path) as conn:
@@ -659,3 +1013,521 @@ def stats(path: Path = LIVE_DB) -> dict[str, int]:
             "visits": count("SELECT COUNT(*) FROM visit"),
             "audit_events": count("SELECT COUNT(*) FROM audit"),
         }
+def export_all_children_excel(destination, path: Path = LIVE_DB) -> Path:
+    """Export all live children and their related records to one Excel workbook."""
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, Alignment
+    from openpyxl.utils import get_column_letter
+
+    destination = Path(destination) if isinstance(destination, (str, Path)) else destination
+
+    if isinstance(destination, Path):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+    with connect(path) as conn:
+        children = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM child "
+                "WHERE active = 1 "
+                "ORDER BY created_at ASC"
+            )
+        ]
+
+        assessments = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM assessment "
+                "ORDER BY child_id, assessed_on ASC, id ASC"
+            )
+        ]
+
+        assessed_child_ids = {
+            row.get("child_id")
+            for row in assessments
+            if row.get("child_id")
+        }
+
+        children = [
+            child for child in children
+            if child.get("child_id") in assessed_child_ids
+        ]
+
+        visits = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM visit "
+                "ORDER BY child_id, visited_on ASC, id ASC"
+            )
+            if row["child_id"] in assessed_child_ids
+        ]
+
+        feedback = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM prediction_feedback "
+                "ORDER BY child_id, created_at ASC, id ASC"
+            )
+            if row["child_id"] in assessed_child_ids
+        ]
+
+        outcomes = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM observed_outcome "
+                "ORDER BY child_id, observed_on ASC"
+            )
+            if row["child_id"] in assessed_child_ids
+        ]
+
+    def domain_mean(payload: dict[str, Any], domain: str) -> float | None:
+        values: list[float] = []
+        for item in schema.PERFORMANCE_DOMAINS.get(domain, []):
+            column = schema.perf_col(domain, item)
+            value = payload.get(column)
+            if value is None:
+                continue
+            try:
+                values.append(float(value))
+            except (TypeError, ValueError):
+                continue
+        if not values:
+            return None
+        return sum(values) / len(values)
+
+    def achievement_status(value: Any) -> str:
+        if value is None:
+            return "Not Assessed"
+        if isinstance(value, bool):
+            return "Achieved" if value else "Not Achieved"
+        if isinstance(value, (int, float)):
+            if float(value) > 0:
+                return "Achieved"
+            if float(value) == 0:
+                return "Not Achieved"
+            return "Not Assessed"
+        text = str(value).strip().lower()
+        if not text:
+            return "Not Assessed"
+        if text in {"na", "n/a", "not assessed", "not_assessed", "unknown", "unassessed"}:
+            return "Not Assessed"
+        if text in {"achieved", "independent", "yes", "true", "full", "good", "normal", "past midline", "completed"}:
+            return "Achieved"
+        if any(token in text for token in ["not achieved", "not achieved ", "not walking", "not sitting", "not standing", "not rolling", "partial", "with support", "half way", "average", "moderate", "poor", "needs prompting", "with assistance", "still on diapers", "dependent", "depedent", "unable", "over responsive", "under responsive", "hypoactive", "hyperactive", "over stimulated", "under stimulated", "hypo sensitive", "hyper sensitive"]):
+            return "Not Achieved"
+        if text in {"no", "0", "false", "not"}:
+            return "Not Achieved"
+        return "Achieved" if text in {"yes", "y", "1", "true", "full", "good"} else "Not Assessed"
+
+    def flatten_records(records):
+        flattened = []
+
+        for record in records:
+            row = {}
+
+            for key, value in record.items():
+                if key in {"payload", "predictions"}:
+                    continue
+
+                row[key] = value
+
+            payload = record.get("payload")
+            predictions = record.get("predictions")
+
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except Exception:
+                    payload = {}
+
+            if isinstance(predictions, str):
+                try:
+                    predictions = json.loads(predictions)
+                except Exception:
+                    predictions = []
+
+            if isinstance(payload, dict):
+                for key, value in payload.items():
+                    row[f"assessment_{key}"] = value
+                    if key.startswith("perf."):
+                        row[f"assessment_status.{key.split('perf.', 1)[1]}"] = achievement_status(value)
+                    if key.startswith("adl."):
+                        row[f"assessment_adl_status.{key.split('adl.', 1)[1]}"] = achievement_status(value)
+                for domain in ("gross_motor", "fine_motor", "sensory"):
+                    row[domain] = domain_mean(payload, domain)
+
+            if isinstance(predictions, list):
+                for index, prediction in enumerate(predictions, start=1):
+                    if isinstance(prediction, dict):
+                        for key, value in prediction.items():
+                            if key == "contributions":
+                                continue
+                            row[f"prediction_{index}_{key}"] = value
+                    else:
+                        row[f"prediction_{index}"] = prediction
+
+            flattened.append(row)
+
+        return flattened
+
+    wb = Workbook()
+
+    child_columns = [
+        "child_id",
+        "display_ref",
+        "date_of_birth",
+        "sex",
+        "guardian_relationship",
+        "guardian_phone",
+        "delivery_mode",
+        "payment_status",
+        "age",
+        "gross_motor_head_control",
+        "gross_motor_trunk_stability",
+        "gross_motor_rolling_over",
+        "gross_motor_sitting",
+        "gross_motor_crawling",
+        "gross_motor_standing",
+        "gross_motor_walking",
+        "fine_motor_eye_tracking",
+        "fine_motor_eye_hand_coordination",
+        "fine_motor_bilateral_hand_use",
+        "fine_motor_grasp",
+        "fine_motor_manipulation",
+        "fine_motor_release",
+        "fine_motor_muscle_tone",
+        "sensory_auditory",
+        "sensory_vestibular",
+        "sensory_visual",
+        "sensory_tactile",
+        "intake_assessed_on",
+        "intake_assessed_by",
+        "intake_notes",
+        "latest_reassessment_on",
+        "latest_reassessment_by",
+        "latest_reassessment_notes",
+        "created_by",
+    ]
+
+    performance_columns = [
+        "gross_motor",
+        "fine_motor",
+        "sensory",
+    ]
+    explicit_performance_items = [
+        "head_control",
+        "trunk_stability",
+        "rolling_over",
+        "sitting",
+        "crawling",
+        "standing",
+        "walking",
+        "eye_tracking",
+        "eye_hand_coordination",
+        "bilateral_hand_use",
+        "grasp",
+        "manipulation",
+        "release",
+        "muscle_tone",
+        "auditory",
+        "vestibular",
+        "visual",
+        "tactile",
+    ]
+    adl_columns = [
+        "feeding",
+        "dressing",
+        "toileting",
+        "hygiene",
+        "communication",
+        "play_leisure",
+        "school",
+    ]
+    preferred_order = [
+        "id",
+        "child_id",
+        "assessed_on",
+        "assessed_by",
+        "notes",
+        "created_at",
+    ]
+
+    # ---------------------------------------------------------
+    # All Children
+    # ---------------------------------------------------------
+    child_ws = wb.active
+    child_ws.title = "All Children"
+
+    child_rows = []
+
+    for child in children:
+        row = dict(child)
+
+        # Keep a single child identifier; the export was previously duplicating
+        # the same ID under both child_id and Child_ID in the workbook.
+        row["child_id"] = child.get("child_id")
+
+        # Add the intake/reassessment summary columns that clinicians expect in the
+        # child-level export sheet.
+        assessment_rows_for_child = [
+            assessment for assessment in assessments
+            if assessment.get("child_id") == child.get("child_id")
+        ]
+        assessment_rows_for_child.sort(
+            key=lambda item: (str(item.get("assessed_on") or ""), int(item.get("id") or 0))
+        )
+
+        intake = assessment_rows_for_child[0] if assessment_rows_for_child else {}
+        latest = assessment_rows_for_child[-1] if assessment_rows_for_child else {}
+
+        form_group = {
+            "gross_motor": [
+                "head_control",
+                "trunk_stability",
+                "rolling_over",
+                "sitting",
+                "crawling",
+                "standing",
+                "walking",
+            ],
+            "fine_motor": [
+                "eye_tracking",
+                "eye_hand_coordination",
+                "bilateral_hand_use",
+                "grasp",
+                "manipulation",
+                "release",
+                "muscle_tone",
+            ],
+            "sensory": [
+                "auditory",
+                "vestibular",
+                "visual",
+                "tactile",
+            ],
+        }
+
+        if intake:
+            intake_payload = intake.get("payload") or {}
+            if isinstance(intake_payload, str):
+                try:
+                    intake_payload = json.loads(intake_payload)
+                except Exception:
+                    intake_payload = {}
+            row["gross_motor"] = domain_mean(intake_payload, "gross_motor")
+            row["fine_motor"] = domain_mean(intake_payload, "fine_motor")
+            row["sensory"] = domain_mean(intake_payload, "sensory")
+            for domain, items in form_group.items():
+                for item in items:
+                    key = f"perf.{domain}.{item}"
+                    row[f"{domain}_{item}"] = achievement_status(intake_payload.get(key))
+        else:
+            row["gross_motor"] = ""
+            row["fine_motor"] = ""
+            row["sensory"] = ""
+            for domain, items in form_group.items():
+                for item in items:
+                    row[f"{domain}_{item}"] = "Not Assessed"
+
+        row["intake_assessed_on"] = intake.get("assessed_on", "")
+        row["intake_assessed_by"] = intake.get("assessed_by", "")
+        row["intake_notes"] = intake.get("notes", "")
+        row["latest_reassessment_on"] = latest.get("assessed_on", "")
+        row["latest_reassessment_by"] = latest.get("assessed_by", "")
+        row["latest_reassessment_notes"] = latest.get("notes", "")
+
+        # Explicitly remove possible identifying name fields.
+        for key in list(row.keys()):
+            if key.lower() in {
+                "name",
+                "first_name",
+                "last_name",
+                "child_name",
+                "childsname_first",
+                "childsname_last",
+                "child_id_alias",
+                "child_id_legacy",
+                "child_id_display",
+            }:
+                row.pop(key, None)
+
+
+        ordered = {}
+
+        for key in child_columns:
+            ordered[key] = row.get(key, "")
+
+        child_rows.append(ordered)
+
+    if child_rows:
+        columns = []
+        for key in child_columns:
+            if any(key in row for row in child_rows):
+                columns.append(key)
+        for row in child_rows:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+        child_ws.append(columns)
+
+        for row in child_rows:
+            child_ws.append(
+                [row.get(column, "") for column in columns]
+            )
+    else:
+        child_ws.append(["No children recorded"])
+
+    # ---------------------------------------------------------
+    # Assessments
+    # ---------------------------------------------------------
+    assessment_ws = wb.create_sheet("Assessments")
+
+    assessment_rows = flatten_records(assessments)
+
+    if assessment_rows:
+        columns = []
+        for key in preferred_order:
+            if any(key in row for row in assessment_rows):
+                columns.append(key)
+        for key in performance_columns:
+            if any(key in row for row in assessment_rows):
+                columns.append(key)
+        for item in explicit_performance_items:
+            key = f"assessment_perf.{item}"
+            if any(key in row for row in assessment_rows):
+                columns.append(key)
+            status_key = f"assessment_status.{item}"
+            if any(status_key in row for row in assessment_rows):
+                columns.append(status_key)
+        for item in adl_columns:
+            key = f"assessment_adl.{item}"
+            if any(key in row for row in assessment_rows):
+                columns.append(key)
+            status_key = f"assessment_adl_status.{item}"
+            if any(status_key in row for row in assessment_rows):
+                columns.append(status_key)
+        for row in assessment_rows:
+            for key in row:
+                if key not in columns and key.startswith("assessment_"):
+                    columns.append(key)
+        for row in assessment_rows:
+            for key in row:
+                if key not in columns and key in {"gross_motor", "fine_motor", "sensory"}:
+                    columns.append(key)
+        for row in assessment_rows:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+        assessment_ws.append(columns)
+
+        for row in assessment_rows:
+            assessment_ws.append(
+                [row.get(column, "") for column in columns]
+            )
+    else:
+        assessment_ws.append(["No assessments recorded"])
+
+    # ---------------------------------------------------------
+    # Therapy Visits
+    # ---------------------------------------------------------
+    visit_ws = wb.create_sheet("Therapy Visits")
+
+    if visits:
+        columns = []
+
+        for row in visits:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+        visit_ws.append(columns)
+
+        for row in visits:
+            visit_ws.append(
+                [row.get(column, "") for column in columns]
+            )
+    else:
+        visit_ws.append(["No therapy visits recorded"])
+
+    # ---------------------------------------------------------
+    # Prediction Feedback
+    # ---------------------------------------------------------
+    feedback_ws = wb.create_sheet("Prediction Feedback")
+
+    if feedback:
+        columns = []
+
+        for row in feedback:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+        feedback_ws.append(columns)
+
+        for row in feedback:
+            feedback_ws.append(
+                [row.get(column, "") for column in columns]
+            )
+    else:
+        feedback_ws.append(["No prediction feedback recorded"])
+
+    # ---------------------------------------------------------
+    # Observed Outcomes
+    # ---------------------------------------------------------
+    outcome_ws = wb.create_sheet("Observed Outcomes")
+
+    if outcomes:
+        columns = []
+
+        for row in outcomes:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+        outcome_ws.append(columns)
+
+        for row in outcomes:
+            outcome_ws.append(
+                [row.get(column, "") for column in columns]
+            )
+    else:
+        outcome_ws.append(["No observed outcomes recorded"])
+
+    # ---------------------------------------------------------
+    # Formatting
+    # ---------------------------------------------------------
+    for sheet in wb.worksheets:
+        sheet.freeze_panes = "A2"
+
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(
+                horizontal="center",
+                vertical="center",
+                wrap_text=True,
+            )
+
+        for column_cells in sheet.columns:
+            max_length = 0
+
+            for cell in column_cells:
+                try:
+                    max_length = max(
+                        max_length,
+                        len(str(cell.value or ""))
+                    )
+                except Exception:
+                    pass
+
+            width = min(max(max_length + 2, 12), 45)
+
+            sheet.column_dimensions[
+                get_column_letter(column_cells[0].column)
+            ].width = width
+
+    wb.save(destination)
+
+    return destination

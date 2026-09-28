@@ -27,41 +27,101 @@
   {% if programmes %}
   <div class="card">
     <h3>{{ t('activities') }}</h3>
-    {% for p in programmes %}
-    <div class="checkin-row">
-      <div>
-        <div class="checkin-activity">{{ p.activity }}</div>
-        <div class="small muted">{{ p.target_per_week }} {{ t('times_a_week') }}</div>
-      </div>
-      <div class="pill-list">
-        <button type="button" class="btn small" data-log="done"
-                data-programme="{{ p.id }}">{{ t('done') }}</button>
-        <button type="button" class="ghost small" data-log="missed"
-                data-programme="{{ p.id }}">{{ t('not_today') }}</button>
-      </div>
+{% for p in programmes %}
+<div class="checkin-row" data-programme-row="{{ p.id }}">
+  <div style="width:100%">
+    <div class="checkin-activity">{{ p.activity }}</div>
+    <div class="small muted">
+      {{ p.target_per_week }} {{ t('times_a_week') }}
     </div>
-    {% endfor %}
+
+    <div class="pill-list" style="margin-top:10px">
+      <button type="button"
+              class="btn small"
+              data-log="done"
+              data-programme="{{ p.id }}">
+        ✓ Completed
+      </button>
+
+      <button type="button"
+              class="ghost small"
+              data-log="missed"
+              data-programme="{{ p.id }}">
+        Not completed
+      </button>
+    </div>
+
+    <div class="field" style="margin-top:10px">
+      <label for="response-{{ p.id }}">
+        Caregiver response
+      </label>
+      <textarea
+        id="response-{{ p.id }}"
+        data-response="{{ p.id }}"
+        rows="2"
+        placeholder="Tell the therapist how the activity went..."
+      ></textarea>
+    </div>
+
+    <button type="button"
+            class="small"
+            data-save-activity="{{ p.id }}"
+            style="margin-top:6px">
+      Save response
+    </button>
+  </div>
+</div>
+{% endfor %}
   </div>
   {% else %}
   <div class="card empty">{{ t('no_activities') }}</div>
   {% endif %}
 
-  <div class="card">
-    <h3>{{ t('how_is_child') }}</h3>
-    <p class="small muted" style="margin-top:-4px">{{ t('only_when_changed') }}</p>
-    {% for domain in adl_domains %}
-    <div class="checkin-row">
-      <div class="checkin-activity">{{ domain_label(domain) }}</div>
-      <div class="pill-list">
-        {% for value, label in dependence_options %}
-        <button type="button" class="ghost small" data-adl="{{ domain }}"
-                data-level="{{ value }}">{{ label }}</button>
-        {% endfor %}
-      </div>
-    </div>
-    {% endfor %}
-  </div>
+<div class="card">
+  <h3>{{ t('how_is_child') }}</h3>
+  <p class="small muted" style="margin-top:-4px">
+    {{ t('only_when_changed') }}
+  </p>
 
+  {% for domain in adl_domains %}
+  <div class="checkin-row" style="display:block; width:100%;">
+
+    <div class="checkin-activity"
+         style="font-weight:700; margin-bottom:10px;">
+      {{ domain_label(domain) }}
+    </div>
+
+    <div class="pill-list" style="margin-top:8px; display:flex; flex-wrap:wrap; gap:8px;">
+      {% for value, label in dependence_options %}
+     <button
+  type="button"
+  class="adl-option"
+  data-adl="{{ domain }}"
+  data-level="{{ value }}"
+  style="
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    background:#ffffff !important;
+    color:#15803d !important;
+    font-weight:700 !important;
+    border:2px solid #15803d !important;
+    padding:8px 14px;
+    border-radius:6px;
+    min-width:150px;
+    white-space:nowrap;
+    opacity:1 !important;
+    visibility:visible !important;
+  "
+>
+  {{ label }}
+</button>
+      {% endfor %}
+    </div>
+
+  </div>
+  {% endfor %}
+</div>
   <div id="offline-banner" class="notice warn" hidden>
     <strong>{{ t('offline_title') }}</strong>{{ t('offline_body') }}
   </div>
@@ -168,16 +228,60 @@
       .catch(function () { /* stay queued; try again later */ });
   }
 
-  document.querySelectorAll('[data-log]').forEach(function (button) {
-    button.addEventListener('click', function () {
-      markTapped(button);
-      enqueue({
-        kind: 'activity',
-        programme_id: button.getAttribute('data-programme'),
-        completed: button.getAttribute('data-log') === 'done'
-      });
+document.querySelectorAll('[data-log]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var row = button.closest('[data-programme-row]');
+    if (!row) { return; }
+
+    row.setAttribute(
+      'data-completed',
+      button.getAttribute('data-log') === 'done' ? '1' : '0'
+    );
+
+    row.querySelectorAll('[data-log]').forEach(function (b) {
+      b.classList.remove('tapped');
+    });
+
+    button.classList.add('tapped');
+  });
+});
+
+document.querySelectorAll('[data-save-activity]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var programmeId = button.getAttribute('data-save-activity');
+    var row = document.querySelector(
+      '[data-programme-row="' + programmeId + '"]'
+    );
+
+    if (!row) { return; }
+
+    var completed = row.getAttribute('data-completed');
+
+    if (completed === null) {
+      flash('Please select Completed or Not completed.', 'warning');
+      return;
+    }
+
+    var responseBox = row.querySelector('[data-response]');
+    var note = responseBox ? responseBox.value.trim() : '';
+
+    enqueue({
+      kind: 'activity',
+      programme_id: programmeId,
+      completed: completed === '1',
+      note: note
+    });
+
+    if (responseBox) {
+      responseBox.value = '';
+    }
+
+    row.removeAttribute('data-completed');
+    row.querySelectorAll('[data-log]').forEach(function (b) {
+      b.classList.remove('tapped');
     });
   });
+});
 
   document.querySelectorAll('[data-adl]').forEach(function (button) {
     button.addEventListener('click', function () {

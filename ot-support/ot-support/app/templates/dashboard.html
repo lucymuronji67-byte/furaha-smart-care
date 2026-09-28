@@ -38,13 +38,16 @@
 </div>
 
 <div class="grid cols-2" style="margin-top:16px">
+
   <div class="card">
     <h2>Diagnosis mix</h2>
     {% if dx_counts %}
       {% for name, count in dx_counts.items() %}
       <div class="bar-row">
         <div class="name">{{ name }}</div>
-        <div class="bar"><i style="width: {{ (count / dx_max * 100) | round(1) }}%"></i></div>
+        <div class="bar">
+          <i style="width: {{ (count / dx_max * 100) | round(1) }}%"></i>
+        </div>
         <div class="raw">{{ count }}</div>
       </div>
       {% endfor %}
@@ -56,38 +59,73 @@
     {% endif %}
   </div>
 
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+
   <div class="card">
-    <h2>Needs a call</h2>
-    {% if alerts %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Child</th><th>Status</th><th>Adherence</th><th>Last log</th></tr></thead>
-        <tbody>
-        {% for a in alerts %}
-          <tr>
-            <td><a href="/child/{{ a.child_id }}" class="mono">{{ a.child_id }}</a></td>
-            <td>
-              {% if a.status in ['silent','never logged'] %}<span class="badge high">{{ a.status }}</span>
-              {% elif a.status == 'struggling' %}<span class="badge moderate">{{ a.status }}</span>
-              {% elif a.status == 'on track' %}<span class="badge low">{{ a.status }}</span>
-              {% else %}<span class="badge neutral">{{ a.status }}</span>{% endif %}
-            </td>
-            <td>{% if a.adherence is not none %}{{ (a.adherence * 100) | round(0) | int }}%{% else %}&mdash;{% endif %}</td>
-            <td class="small muted">
-              {% if a.days_since_log is not none %}{{ a.days_since_log }} days ago{% else %}never{% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <h2>Children needing a call</h2>
+
+    {% if call_children %}
+      {% for child in call_children %}
+        <div style="padding:12px 0; border-bottom:1px solid var(--border)">
+          <strong>{{ child.child_name }}</strong>
+          <div class="small muted">{{ child.display_ref }}</div>
+
+          {% for reason in child.call_reasons %}
+            <div class="small">• {{ reason }}</div>
+          {% endfor %}
+
+          <div style="margin-top:8px">
+            <span class="badge accent">CALL NEEDED</span>
+            <a href="/live/{{ child.child_id }}"
+               class="small"
+               style="margin-left:8px">
+              Open child
+            </a>
+          </div>
+        </div>
+      {% endfor %}
     {% else %}
       <div class="empty">
-        No child is on a home programme yet.<br>
-        <span class="small">Open a child and prescribe one to start collecting daily activity data.</span>
+        No children currently need a call.
       </div>
     {% endif %}
   </div>
+
+  <div class="card">
+    <h2>At risk of disengagement</h2>
+
+    {% if disengagement_children %}
+      {% for child in disengagement_children %}
+        <div style="padding:12px 0; border-bottom:1px solid var(--border)">
+          <strong>{{ child.child_name }}</strong>
+          <div class="small muted">{{ child.display_ref }}</div>
+
+          {% if child.disengagement_level == "HIGH" %}
+            <span class="badge accent">HIGH</span>
+          {% else %}
+            <span class="badge neutral">WATCH</span>
+          {% endif %}
+
+          {% for signal in child.risk_signals %}
+            <div class="small">• {{ signal }}</div>
+          {% endfor %}
+
+          <div style="margin-top:8px">
+            <a href="/live/{{ child.child_id }}" class="small">
+              Open child
+            </a>
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">
+        No children are currently flagged.
+      </div>
+    {% endif %}
+  </div>
+
 </div>
 
 <h2>Models</h2>

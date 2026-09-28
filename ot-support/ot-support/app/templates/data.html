@@ -42,7 +42,7 @@
             <td style="text-align:right">
               <form method="post" action="/data/suggest">
                 <input type="hidden" name="filename" value="{{ f.name }}">
-                <button class="ghost small" type="submit" data-busy-label="Reading...">Suggest mapping</button>
+                <button class="accent small" type="submit" data-busy-label="Reading...">Suggest mapping</button>
               </form>
             </td>
           </tr>
@@ -88,7 +88,7 @@
           <option value="0">Keep identifiers</option>
         </select>
       </div>
-      <button type="submit" data-busy-label="Starting...">Run ingest</button>
+      <button class="accent" type="submit" data-busy-label="Starting...">Run ingest</button>
     </form>
 
     <div class="divider"></div>
@@ -140,7 +140,7 @@
           <td>
             <div class="pill-list">
               {% for o in s.options %}
-              <span class="badge neutral mono">{{ o.column }} ({{ o.score }})</span>
+              <span class="badge accent mono">{{ o.column }} ({{ o.score }})</span>
               {% endfor %}
             </div>
           </td>

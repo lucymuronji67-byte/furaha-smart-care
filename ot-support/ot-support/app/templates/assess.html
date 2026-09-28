@@ -1,106 +1,714 @@
 {% extends "base.html" %}
-{% block title %}New assessment - OT Support{% endblock %}
+
+{% block title %}Reassessment - OT Support{% endblock %}
+
 {% block content %}
 
-<h1>New assessment</h1>
+<h1>Child Reassessment</h1>
+
 <p class="lede">
-  Enter what was observed. The model returns an estimated support profile with the
-  reasoning behind it, for a therapist to agree or disagree with.
+  Find a child who was already registered and complete a new assessment.
+  No new child record is created here.
 </p>
 
-{% if readings %}
+
+<!-- ========================================================= -->
+<!-- CHILD SEARCH -->
+<!-- ========================================================= -->
+
 <div class="card">
-  <h2>Estimated support profile</h2>
-  {% include "_results.html" %}
-  <p class="small muted" style="margin-top:12px">
-    Nothing on this page is stored. To keep a record, use
-    <a href="/intake">Intake</a> instead.
-  </p>
+
+  <h2>Find Existing Child</h2>
+
+  <form method="get" action="/assess">
+
+    <div class="inline">
+
+      <div class="field" style="flex:1">
+
+        <label>Search child</label>
+
+        <input
+          type="text"
+          name="q"
+          value="{{ q }}"
+          placeholder="Child name, SmartCare ID or clinic reference"
+        >
+
+      </div>
+
+      <div class="field" style="align-self:end">
+
+        <button type="submit">
+          Search
+        </button>
+
+      </div>
+
+    </div>
+
+  </form>
+
+
+  {% if children %}
+
+  <div class="table-wrap" style="margin-top:16px">
+
+    <table>
+
+      <thead>
+        <tr>
+          <th>Child</th>
+          <th>SmartCare ID</th>
+          <th>Clinic reference</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+
+      <tbody>
+
+        {% for child in children %}
+
+        <tr>
+
+          <td>
+            {{ child.child_name or "Name not recorded" }}
+          </td>
+
+          <td class="mono">
+            {{ child.child_id }}
+          </td>
+
+          <td class="mono">
+            {{ child.display_ref or "—" }}
+          </td>
+
+          <td>
+
+ <a
+  href="/reassessment/{{ child.child_id }}"
+  class="btn btn-primary"
+>
+  Open Reassessment
+</a>
+
+          </td>
+
+        </tr>
+
+        {% endfor %}
+
+      </tbody>
+
+    </table>
+
+  </div>
+
+  {% elif q %}
+
+    <p class="muted" style="margin-top:16px">
+      No registered child matched "{{ q }}".
+    </p>
+
+  {% endif %}
+
 </div>
+
+
+{% if selected_child %}
+
+<!-- ========================================================= -->
+<!-- SELECTED CHILD -->
+<!-- ========================================================= -->
+
+<div class="card">
+
+  <h2>Selected Child</h2>
+
+  <div class="grid cols-3">
+
+    <div>
+      <div class="small muted">Child name</div>
+      <strong>
+        {{ selected_child.child_name or "Name not recorded" }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">SmartCare ID</div>
+      <strong class="mono">
+        {{ selected_child.child_id }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Clinic reference</div>
+      <strong class="mono">
+        {{ selected_child.display_ref or "—" }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Date of birth</div>
+      <strong>
+        {{ selected_child.date_of_birth or "—" }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Age at reassessment</div>
+      <strong>
+        {{ age_years if age_years is not none else "—" }} years
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Sex</div>
+      <strong>
+        {{ selected_child.sex or "—" }}
+      </strong>
+    </div>
+
+  </div>
+
+</div>
+
+
+  {% if upcoming_sessions %}
+
+    <div class="divider"></div>
+
+    <h3>Upcoming Therapy Sessions</h3>
+
+    <div class="table-wrap">
+
+      <table>
+
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Type</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          {% for session in upcoming_sessions %}
+
+          <tr>
+
+            <td class="mono">
+              {{ session.visited_on }}
+            </td>
+
+            <td>
+              {{ session.kind or "Therapy" }}
+            </td>
+
+            <td>
+              {{ session.note or "—" }}
+            </td>
+
+          </tr>
+
+          {% endfor %}
+
+        </tbody>
+
+      </table>
+
+    </div>
+
+  {% else %}
+
+    <p class="muted">
+      No upcoming therapy session is currently scheduled.
+    </p>
+
+  {% endif %}
+
+</div>
+
+
+<!-- ========================================================= -->
+<!-- PREVIOUS ASSESSMENT -->
+<!-- ========================================================= -->
+
+{% if latest %}
+
+<div class="card">
+
+  <h2>Previous Assessment</h2>
+
+  <div class="grid cols-3">
+
+    <div>
+      <div class="small muted">Assessment date</div>
+      <strong>
+        {{ latest.assessed_on }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Recorded by</div>
+      <strong>
+        {{ latest.assessed_by or "—" }}
+      </strong>
+    </div>
+
+    <div>
+      <div class="small muted">Assessment history</div>
+      <strong>
+        {{ history|length }} assessment(s)
+      </strong>
+    </div>
+
+  </div>
+
+</div>
+
 {% endif %}
 
+
+<!-- ========================================================= -->
+<!-- REASSESSMENT FORM -->
+<!-- ========================================================= -->
+
 <form method="post" action="/assess">
-  <div class="card">
-    <h2>Child</h2>
-    <div class="inline">
-      <div class="field">
-        <label>Age (years)</label>
-        <input type="number" name="age_years" step="0.1" min="0" max="21"
-               value="{{ submitted['age_years'] if submitted else '' }}" placeholder="3.0">
-      </div>
-      <div class="field">
-        <label>Guardian</label>
-        <select name="child.guardian_relationship">
-          <option>Mother</option><option>Father</option>
-          <option>Grand Parent</option><option>Other</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Delivery</label>
-        <select name="child.delivery_mode">
-          <option>Spontaneous Vaginal Delivery</option>
-          <option>Cesarean Delivery</option>
-          <option>Assisted Vaginal Delivery</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Payment status</label>
-        <select name="child.payment_status">
-          <option>Paid</option><option>Needy</option><option>Not Paid</option>
-        </select>
-      </div>
-    </div>
-  </div>
+
+  <input
+    type="hidden"
+    name="child_id"
+    value="{{ selected_child.child_id }}"
+  >
+
+  {% if latest %}
+  <input
+    type="hidden"
+    name="assessment_id"
+    value="{{ latest.id }}"
+  >
+  {% endif %}
 
   <div class="card">
-    <h2>Occupational performance</h2>
-    <p class="small muted" style="margin-top:-6px">
-      Leave anything not assessed blank &mdash; the model handles missing items and
-      records that they were missing.
-    </p>
-    {% for domain, items in domains.items() %}
-    <div class="domain-head">{{ domain.replace('_', ' ') }}</div>
-    <div class="grid cols-3">
-      {% for item in items %}
+
+    <h2>Reassessment Information</h2>
+
+    <div class="inline">
+
       <div class="field">
-        <label>{{ item.replace('_', ' ') }}</label>
-        <select name="perf.{{ domain }}.{{ item }}">
-          <option value="">not assessed</option>
-          <option value="0.0">typical / achieved</option>
-          <option value="0.5">partial / with support</option>
-          <option value="1.0">not achieved / impaired</option>
-        </select>
+
+        <label>Assessment date</label>
+
+        <input
+          type="date"
+          name="assessed_on"
+          value="{{ latest.assessed_on if latest else today }}"
+          required
+        >
+
       </div>
-      {% endfor %}
+
+      <div class="field">
+
+        <label>Age (years)</label>
+
+        <input
+          type="number"
+          name="age_years"
+          step="0.1"
+          value="{{ age_years if age_years is not none else '' }}"
+          readonly
+        >
+
+      </div>
+
+      <div class="field">
+
+        <label>Guardian relationship</label>
+
+        <select name="child.guardian_relationship">
+
+          {% set guardian =
+              latest_payload.get("child.guardian_relationship")
+              or selected_child.guardian_relationship
+              or "Mother"
+          %}
+
+          <option value="Mother"
+            {% if guardian == "Mother" %}selected{% endif %}>
+            Mother
+          </option>
+
+          <option value="Father"
+            {% if guardian == "Father" %}selected{% endif %}>
+            Father
+          </option>
+
+          <option value="Grand Parent"
+            {% if guardian == "Grand Parent" %}selected{% endif %}>
+            Grand Parent
+          </option>
+
+          <option value="Other"
+            {% if guardian == "Other" %}selected{% endif %}>
+            Other
+          </option>
+
+        </select>
+
+      </div>
+
+      <div class="field">
+
+        <label>Delivery</label>
+
+        {% set delivery =
+            latest_payload.get("child.delivery_mode")
+            or selected_child.delivery_mode
+            or "Spontaneous Vaginal Delivery"
+        %}
+
+        <select name="child.delivery_mode">
+
+          <option value="Spontaneous Vaginal Delivery"
+            {% if delivery == "Spontaneous Vaginal Delivery" %}selected{% endif %}>
+            Spontaneous Vaginal Delivery
+          </option>
+
+          <option value="Cesarean Delivery"
+            {% if delivery == "Cesarean Delivery" %}selected{% endif %}>
+            Cesarean Delivery
+          </option>
+
+          <option value="Assisted Vaginal Delivery"
+            {% if delivery == "Assisted Vaginal Delivery" %}selected{% endif %}>
+            Assisted Vaginal Delivery
+          </option>
+
+        </select>
+
+      </div>
+
+      <div class="field">
+
+        <label>Payment status</label>
+
+        {% set payment =
+            latest_payload.get("child.payment_status")
+            or selected_child.payment_status
+            or "Paid"
+        %}
+
+        <select name="child.payment_status">
+
+          <option value="Paid"
+            {% if payment == "Paid" %}selected{% endif %}>
+            Paid
+          </option>
+
+          <option value="Needy"
+            {% if payment == "Needy" %}selected{% endif %}>
+            Needy
+          </option>
+
+          <option value="Not Paid"
+            {% if payment == "Not Paid" %}selected{% endif %}>
+            Not Paid
+          </option>
+
+        </select>
+
+      </div>
+
     </div>
-    {% endfor %}
+
   </div>
+
+
+  <!-- ======================================================= -->
+  <!-- OCCUPATIONAL PERFORMANCE -->
+  <!-- ======================================================= -->
+
+  <div class="card">
+
+    <h2>Occupational Performance</h2>
+
+    <p class="small muted">
+      Previous values are shown as a starting point. Change them to reflect
+      the child's current status during this reassessment.
+    </p>
+
+    {% for domain, items in domains.items() %}
+
+      <div class="domain-head">
+        {{ domain.replace('_', ' ') }}
+      </div>
+
+      <div class="grid cols-3">
+
+        {% for item in items %}
+
+          {% set key = "perf." ~ domain ~ "." ~ item %}
+          {% set current = latest_payload.get(key) %}
+
+          <div class="field">
+
+            <label>
+              {{ item.replace('_', ' ') }}
+            </label>
+
+            <select name="{{ key }}">
+
+              <option value=""
+                {% if current is none %}selected{% endif %}>
+                not assessed
+              </option>
+
+              <option value="0.0"
+                {% if current == 0.0 %}selected{% endif %}>
+                typical / achieved
+              </option>
+
+              <option value="0.5"
+                {% if current == 0.5 %}selected{% endif %}>
+                partial / with support
+              </option>
+
+              <option value="1.0"
+                {% if current == 1.0 %}selected{% endif %}>
+                not achieved / impaired
+              </option>
+
+            </select>
+
+          </div>
+
+        {% endfor %}
+
+      </div>
+
+    {% endfor %}
+
+  </div>
+
+
+  <!-- ======================================================= -->
+  <!-- DIAGNOSIS + PROBLEMS -->
+  <!-- ======================================================= -->
 
   <div class="grid cols-2">
+
     <div class="card">
-      <h2>Diagnosis</h2>
+
+      <h2>OTIMPRESSION</h2>
+
       <div class="checkgrid">
+
         {% for d in dx_options %}
-        <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
+
+          <label>
+
+            <input
+              type="checkbox"
+              name="dx.{{ d }}"
+              {% if d in dx_selected %}checked{% endif %}
+            >
+
+            {{ d.replace('_', ' ') }}
+
+          </label>
+
         {% endfor %}
+
       </div>
+
     </div>
+
+
     <div class="card">
-      <h2>Comorbid problems</h2>
+
+      <h2>Comorbid Problems</h2>
+
       <div class="checkgrid">
-        <label><input type="checkbox" name="flag.hearing"> hearing</label>
-        <label><input type="checkbox" name="flag.speaking"> speaking</label>
-        <label><input type="checkbox" name="flag.physical"> physical</label>
-        <label><input type="checkbox" name="flag.psychological"> psychological</label>
+
+        {% for d in dx_options %}
+
+          <label>
+
+            <input
+              type="checkbox"
+              name="dx.{{ d }}"
+              {% if d in dx_selected %}checked{% endif %}
+            >
+
+            {{ d.replace('_', ' ') }}
+
+          </label>
+
+        {% endfor %}
+
       </div>
+
     </div>
+
   </div>
 
-  <button type="submit" data-busy-label="Estimating...">Estimate support needs</button>
+
+  <!-- ======================================================= -->
+  <!-- NOTES -->
+  <!-- ======================================================= -->
+
+  <div class="card">
+
+    <h2>Reassessment Notes</h2>
+
+    <div class="field">
+
+      <label>Clinical notes</label>
+
+      <textarea
+        name="notes"
+        rows="5"
+        placeholder="Record important changes observed since the previous assessment..."
+      >{{ latest.notes if latest else "" }}</textarea>
+
+    </div>
+
+  </div>
+
+
+  <!-- ======================================================= -->
+  <!-- NEXT SESSION -->
+  <!-- ======================================================= -->
+
+  <div class="card">
+
+    <h2>Schedule Next Therapy Session</h2>
+
+    <p class="small muted">
+      This is optional. Leave the date blank when no next session has been
+      scheduled yet.
+    </p>
+
+    <div class="inline">
+
+      <div class="field">
+
+        <label>Next therapy session</label>
+
+        <input
+          type="date"
+          name="next_session_date"
+        >
+
+      </div>
+
+      <div class="field" style="flex:2">
+
+        <label>Session note</label>
+
+        <input
+          type="text"
+          name="next_session_note"
+          placeholder="Example: Follow-up therapy session"
+        >
+
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <button
+    type="submit"
+    data-busy-label="{{ 'Updating assessment...' if latest else 'Saving reassessment...' }}"
+  >
+    {{ "Update Existing Assessment" if latest else "Save Reassessment" }}
+  </button>
+
   <p class="small muted" style="margin-top:12px">
-    Output supports a therapist's judgement and does not replace it. Nothing entered
-    here is stored.
+    {% if latest %}
+      You are editing the latest assessment. Changes will update the
+      existing record without creating a duplicate assessment.
+    {% else %}
+      This saves a new assessment against the existing child and does not
+      create another child record.
+    {% endif %}
   </p>
+
 </form>
+
+
+<!-- ========================================================= -->
+<!-- RECENT SESSIONS -->
+<!-- ========================================================= -->
+
+<div class="card">
+
+  <h2>Recent Therapy Sessions</h2>
+
+  {% if recent_sessions %}
+
+    <div class="table-wrap">
+
+      <table>
+
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Status</th>
+            <th>Type</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          {% for session in recent_sessions %}
+
+          <tr>
+
+            <td class="mono">
+              {{ session.visited_on }}
+            </td>
+
+            <td>
+              {{ (session.status or
+                  ("attended" if session.attended else "missed"))
+                  | title }}
+            </td>
+
+            <td>
+              {{ session.kind or "Therapy" }}
+            </td>
+
+            <td>
+              {{ session.note or "—" }}
+            </td>
+
+          </tr>
+
+          {% endfor %}
+
+        </tbody>
+
+      </table>
+
+    </div>
+
+  {% else %}
+
+    <p class="muted">
+      No therapy sessions have been recorded for this child yet.
+    </p>
+
+  {% endif %}
+
+</div>
+
+{% endif %}
 
 {% endblock %}

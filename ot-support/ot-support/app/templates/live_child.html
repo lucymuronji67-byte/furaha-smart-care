@@ -76,6 +76,18 @@
       <span class="badge {{ triage.band }}">{{ triage.band }}</span>
     </div>
   </div>
+
+  <div class="small muted" style="margin-top:12px">
+    The call list is generated from missed sessions, long gaps since therapy,
+    ADL decline, and other monitoring signals. Clinicians do not need to tick a
+    box for the child to be flagged.
+  </div>
+  {% if call_status != 'done' %}
+  <form method="post" action="/live/{{ child_id }}/call-needed" style="margin-top:12px">
+    <input type="hidden" name="call_status" value="done">
+    <button type="submit" class="small" data-busy-label="Saving...">Mark as resolved</button>
+  </form>
+  {% endif %}
 </div>
 
 <div class="grid cols-2">
@@ -147,7 +159,7 @@
           </div>
           <div class="field">
             <label>Attended</label>
-            <select name="attended"><option value="1">Yes</option><option value="0">No</option></select>
+            <input type="number" name="attended" min="0" max="1" step="1" value="1" placeholder="1 = came, 0 = missed">
           </div>
           <div class="field">
             <label>Note</label>
@@ -182,9 +194,22 @@
           <td style="text-align:right">
             <form method="post" action="/live/token/{{ t.token }}/revoke">
               <input type="hidden" name="child_id" value="{{ child_id }}">
-              <button class="ghost small" type="submit"
-                      data-confirm="Revoke this check-in link? The caregiver holding it will no longer be able to log anything."
-                      data-busy-label="Revoking...">Revoke</button>
+<button
+  type="submit"
+  class="small"
+  style="
+    background:white;
+    color:#15803d;
+    border:2px solid #15803d;
+    font-weight:700;
+    padding:8px 14px;
+    border-radius:6px;
+  "
+  data-confirm="Revoke this check-in link? The caregiver holding it will no longer be able to log anything."
+  data-busy-label="Revoking..."
+>
+  Revoke
+</button>
             </form>
           </td>
         </tr>
@@ -197,9 +222,20 @@
   <form method="post" action="/live/{{ child_id }}/token" class="inline">
     <div class="field">
       <label>Who is this link for?</label>
-      <input type="text" name="label" placeholder="e.g. mother's phone">
+      <input type="text" name="label" placeholder="e.g. mother's phone" value="{{ child.guardian_phone or '' }}">
     </div>
-    <button type="submit" data-busy-label="Creating...">Create link</button>
+    <div class="field">
+      <label>Phone number to send the link to</label>
+      <input type="tel" name="phone_number" placeholder="e.g. +254712345678" value="{{ child.guardian_phone or '' }}">
+    </div>
+    <div class="field">
+      <label>Send via</label>
+      <select name="send_method">
+        <option value="whatsapp">WhatsApp</option>
+        <option value="sms">SMS</option>
+      </select>
+    </div>
+    <button type="submit" data-busy-label="Sending...">Create &amp; send link</button>
   </form>
 </div>
 
@@ -343,7 +379,9 @@
       <tbody>
       {% for h in history | reverse %}
         <tr>
-          <td class="mono small">{{ h.assessed_on }}</td>
+          <td class="mono small">
+            <a href="/live/{{ child_id }}/assessment/{{ h.id }}">{{ h.assessed_on }}</a>
+          </td>
           <td class="small muted">{{ h.assessed_by or '—' }}</td>
           <td class="small">
             {% for p in h.predictions %}<span class="badge neutral">{{ p.target }}: {{ p.headline }}</span> {% endfor %}

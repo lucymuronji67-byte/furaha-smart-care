@@ -65,8 +65,8 @@ DEPENDENCE_LEVELS = {0: "independent", 1: "partial", 2: "dependent"}
 # that carry different OT implications, not a full ICD mapping.
 DX_CODES = [
     "cerebral_palsy", "autism_spectrum", "developmental_delay",
-    "down_syndrome", "adhd", "hydrocephalus", "speech_language",
-    "neuromuscular", "spina_bifida", "other",
+    "down_syndrome", "ADHD", "hydrocephalus", "microcephalus",
+    "speech_language", "neuromuscular", "spina_bifida", "other",
 ]
 
 # Comorbid problem flags carried as booleans.

@@ -57,12 +57,28 @@ def ingest(
     specs = [targets_mod.get(n) for n in targets_mod.available()]
     canonical, report = quality.run_gate(canonical, adapter.name, specs)
     analysis = quality.analysis_frame(canonical)
-
     if save:
         PROCESSED.mkdir(parents=True, exist_ok=True)
-        canonical.to_parquet(PROCESSED / f"{adapter.name}_canonical.parquet", index=False)
-        analysis.to_parquet(PROCESSED / f"{adapter.name}_analysis.parquet", index=False)
-        report.save(REPORTS / f"quality_{adapter.name}.json")
+
+        # Keep ALL canonical records in the permanent processed dataset.
+        # Rows rejected by the ML quality gate are quarantined from training
+        # through analysis_frame(), not deleted from the master data.
+        canonical.to_parquet(
+            PROCESSED / f"{adapter.name}_canonical.parquet",
+            index=False,
+        )
+
+        # Only quality-approved rows are used for ML.
+        analysis.to_parquet(
+            PROCESSED / f"{adapter.name}_analysis.parquet",
+            index=False,
+        )
+
+        # Always keep the quality report so the administrator can see
+        # why rows were quarantined.
+        report.save(
+            REPORTS / f"quality_{adapter.name}.json"
+        )
 
     return IngestResult(
         canonical=canonical,
@@ -71,7 +87,6 @@ def ingest(
         adapter=adapter,
         n_quarantined=len(canonical) - len(analysis),
     )
-
 
 def load_processed(adapter_name: str,
                    include_live: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -112,11 +127,26 @@ def train_target(
         model = train_survival(analysis, spec)
     else:
         blocked = quality.check_leakage(
-            analysis, spec,
-            [c for c in analysis.columns if c.startswith(("perf.", "adl.", "summary."))],
+            analysis,
+            spec,
+            [
+                c
+                for c in analysis.columns
+                if c.startswith(("perf.", "adl.", "summary."))
+            ],
             QualityReport(source="training", n_rows=len(analysis)),
         )
-        model = train(analysis, spec, blocked=blocked)
+
+        # Do not allow guardian relationship to be used as a prediction feature.
+        blocked = sorted(
+            set(blocked) | {"child.guardian_relationship"}
+        )
+
+        model = train(
+            analysis,
+            spec,
+            blocked=blocked,
+        )
         contrast = stub_contrast(analysis, canonical, spec)
         model.notes.append(
             "Quarantine contrast - "

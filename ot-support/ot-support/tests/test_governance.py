@@ -10,6 +10,7 @@ import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -17,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import auth, clock, db, drift, i18n, live  # noqa: E402
+from app.interpret import describe  # noqa: E402
 
 
 @pytest.fixture()
@@ -194,6 +196,34 @@ def test_outcomes_are_recorded_and_listed(store):
                         path=store)
     outcomes = live.outcomes_for_child(child_id, path=store)
     assert outcomes[0]["value"] == "still attending"
+
+
+def test_disengagement_reading_reframes_risk_around_goals_and_attendance():
+    prediction = SimpleNamespace(
+        target="disengagement",
+        headline="4.73x cohort baseline",
+        score=0.8,
+        band="high",
+        kind="survival",
+        contributions=[
+            SimpleNamespace(label="Guardian Relationship Father", effect=0.6),
+            SimpleNamespace(label="Gross Motor: walking", effect=0.8),
+            SimpleNamespace(label="Fine Motor: grasp", effect=0.7),
+            SimpleNamespace(label="Sensory: visual", effect=0.5),
+            SimpleNamespace(label="Therapy attendance missed", effect=0.9),
+        ],
+        caveat="",
+    )
+
+    reading = describe(prediction)
+
+    assert reading.title == "Disengagement risk"
+    assert "disengag" in reading.sentence.lower()
+    assert "gross motor" in reading.meaning.lower()
+    assert "discharge" in reading.meaning.lower()
+    assert all("guardian relationship" not in d["label"].lower() for d in reading.drivers)
+    assert any("gross motor" in d["label"].lower() for d in reading.drivers)
+    assert any("therapy" in d["label"].lower() for d in reading.drivers)
 
 
 # ---------------------------------------------------------------------------

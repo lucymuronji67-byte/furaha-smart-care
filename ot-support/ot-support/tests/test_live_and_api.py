@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from openpyxl import load_workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -50,6 +51,112 @@ def test_assessment_roundtrip_keeps_payload_and_predictions(store):
     latest = live.latest_assessment(child_id, path=store)
     assert latest["payload"] == payload
     assert latest["predictions"][0]["target"] == "referral"
+
+
+def test_export_all_children_excel_has_domain_columns_and_single_child_id(store, tmp_path):
+    child_id = live.register_child(display_ref="FUR-ALL", path=store)
+    live.save_assessment(
+        child_id,
+        {
+            "perf.gross_motor.sitting": 0.5,
+            "perf.fine_motor.grasp": 0.7,
+            "perf.sensory.auditory": 0.8,
+        },
+        path=store,
+    )
+
+    output = tmp_path / "children.xlsx"
+    live.export_all_children_excel(output, path=store)
+
+    workbook = load_workbook(output)
+    all_children = workbook["All Children"]
+    assessments = workbook["Assessments"]
+
+    child_headers = [cell.value for cell in all_children[1]]
+    assessment_headers = [cell.value for cell in assessments[1]]
+
+    assert "child_id" in child_headers
+    assert "Child_ID" not in child_headers
+    assert "gross_motor" in assessment_headers
+    assert "fine_motor" in assessment_headers
+    assert "sensory" in assessment_headers
+
+
+def test_export_all_children_excel_includes_performance_and_adl_status_columns(store, tmp_path):
+    child_id = live.register_child(display_ref="FUR-STATUS", path=store)
+    live.save_assessment(
+        child_id,
+        {
+            "perf.gross_motor.sitting": 0.8,
+            "perf.fine_motor.grasp": 0.0,
+            "adl.feeding": 1.0,
+        },
+        path=store,
+    )
+
+    output = tmp_path / "status_columns.xlsx"
+    live.export_all_children_excel(output, path=store)
+
+    assessment_headers = [cell.value for cell in load_workbook(output)["Assessments"][1]]
+
+    assert "assessment_status.gross_motor.sitting" in assessment_headers
+    assert "assessment_status.fine_motor.grasp" in assessment_headers
+    assert "assessment_adl_status.feeding" in assessment_headers
+
+
+def test_export_all_children_excel_includes_intake_and_reassessment_summary_columns(store, tmp_path):
+    child_id = live.register_child(display_ref="FUR-INTAKE", path=store)
+    live.save_assessment(
+        child_id,
+        {"perf.gross_motor.sitting": 0.4},
+        assessed_on="2026-01-10",
+        assessed_by="Nurse A",
+        notes="Intake visit",
+        path=store,
+    )
+    live.save_assessment(
+        child_id,
+        {"perf.gross_motor.sitting": 0.7},
+        assessed_on="2026-02-10",
+        assessed_by="Therapist B",
+        notes="Reassessment after one month",
+        path=store,
+    )
+
+    output = tmp_path / "intake_reassessment_columns.xlsx"
+    live.export_all_children_excel(output, path=store)
+
+    child_headers = [cell.value for cell in load_workbook(output)["All Children"][1]]
+
+    assert "intake_assessed_on" in child_headers
+    assert "intake_assessed_by" in child_headers
+    assert "intake_notes" in child_headers
+    assert "latest_reassessment_on" in child_headers
+    assert "latest_reassessment_by" in child_headers
+    assert "latest_reassessment_notes" in child_headers
+
+
+def test_export_all_children_excel_includes_domain_item_status_columns(store, tmp_path):
+    child_id = live.register_child(display_ref="FUR-DOMAIN", path=store)
+    live.save_assessment(
+        child_id,
+        {
+            "perf.gross_motor.head_control": 0.9,
+            "perf.fine_motor.grasp": 0.0,
+            "perf.sensory.auditory": 0.5,
+        },
+        assessed_on="2026-03-01",
+        path=store,
+    )
+
+    output = tmp_path / "domain_item_status_columns.xlsx"
+    live.export_all_children_excel(output, path=store)
+
+    child_headers = [cell.value for cell in load_workbook(output)["All Children"][1]]
+
+    assert "gross_motor_head_control" in child_headers
+    assert "fine_motor_grasp" in child_headers
+    assert "sensory_auditory" in child_headers
 
 
 def test_latest_assessment_is_the_most_recent(store):

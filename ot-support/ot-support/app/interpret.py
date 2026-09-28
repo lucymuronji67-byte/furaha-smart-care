@@ -56,9 +56,22 @@ def _plain_drivers(prediction, limit: int = 4) -> list[dict]:
     The number stays available for anyone who wants it, but the reading is
     carried by the words: a therapist should not have to know what a log-odds
     contribution of +0.72 feels like.
+
+    For disengagement risk, the family-relevant clinicians' signals are preferred
+    over generic model labels such as guardian relationship. We keep the model's
+    actual terms in the visible explanation when they fit a child-centered story,
+    but suppress the non-clinical relationship factors from this section.
     """
     rows = []
-    for contribution in (prediction.contributions or [])[:limit]:
+    raw = prediction.contributions or []
+    filtered = []
+    for contribution in raw:
+        label = (contribution.label or "").lower()
+        if prediction.target == "disengagement" and "guardian relationship" in label:
+            continue
+        filtered.append(contribution)
+
+    for contribution in filtered[:limit]:
         effect = float(contribution.effect)
         rows.append({
             "label": contribution.label,
@@ -129,16 +142,26 @@ def _disengagement(prediction) -> tuple[str, str, str]:
                 "Usually because too little of the profile was recorded.", "")
     ratio = prediction.score
     if ratio >= 0.75:
-        sentence = "Higher than average risk of dropping out of care."
-        meaning = ("Worth an early follow-up call and a home programme the family "
-                   "can realistically manage.")
+        sentence = "Higher than average disengagement risk."
+        meaning = ("This child is more likely to drift from therapy when goals are not "
+                   "being met, attendance is inconsistent, or the family cannot sustain "
+                   "the home programme. Gross motor, fine motor, and sensory difficulties "
+                   "can all push this risk up. Missed or inconsistent therapy attendance, "
+                   "or not achieving what the child wanted, are key signals to watch. "
+                   "A child who has met the goal can be considered for discharge, but the "
+                   "decision should remain clinical, not model-driven.")
     elif ratio >= 0.45:
-        sentence = "About average risk of dropping out of care."
-        meaning = "Nothing unusual. Ordinary follow-up applies."
+        sentence = "About average disengagement risk."
+        meaning = ("This profile is not alarming, but the family may still need support "
+                   "if goals are hard to carry over, therapy is missed, or the child is "
+                   "not yet meeting the agreed outcome. Recheck the fit between the "
+                   "programme and what the family can realistically manage.")
     else:
-        sentence = "Lower than average risk of dropping out of care."
-        meaning = ("No extra retention effort indicated by the model - though what "
-                   "the family actually does will say more than this.")
+        sentence = "Lower than average disengagement risk."
+        meaning = ("The profile does not suggest a strong drop-off risk at this point. "
+                   "Keep monitoring attendance, home programme consistency, and whether "
+                   "the child is progressing toward the goals they wanted. A good "
+                   "outcome may support discharge when the family and therapist agree.")
     return sentence, meaning, "relative to the cohort"
 
 
@@ -153,7 +176,7 @@ TITLES = {
     "adl_high_support": "Help needed with daily activities",
     "adl_support_level": "How many daily activities need help",
     "referral": "Onward referral",
-    "disengagement": "Risk of dropping out of care",
+    "disengagement": "Disengagement risk",
 }
 
 # Where a model is weak, the sentence should say so rather than leaving it to a

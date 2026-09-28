@@ -9,7 +9,15 @@
       {% if age_months %}{{ (age_months / 12) | round(1) }} years ({{ age_months | round(0) | int }} months){% else %}Age not derivable{% endif %}
       {% if dx %} &middot; {{ dx | join(', ') }}{% endif %}
     </p>
+  </div>  <a href="/child/{{ child_id }}/download" class="button">
+      Download Child Record (Excel)
+    </a>
+
   </div>
+
+  <a href="/cohort" class="small">&larr; Cohort</a>
+
+</div>
   <a href="/cohort" class="small">&larr; Cohort</a>
 </div>
 
@@ -119,7 +127,95 @@
   </div>
 </div>
 
+</div>
+
+<!-- ---------------- therapy sessions ---------------- -->
+
+<section class="card" style="margin-top:16px">
+  <h2>Therapy Sessions</h2>
+
+  <div class="grid cols-3">
+    <div class="stat">
+      <div class="value">{{ session_summary.attended or 0 }}</div>
+      <div class="label">Sessions attended</div>
+    </div>
+
+    <div class="stat">
+      <div class="value">{{ session_summary.missed or 0 }}</div>
+      <div class="label">Sessions missed</div>
+    </div>
+
+    <div class="stat">
+      <div class="value">{{ session_summary.planned or 0 }}</div>
+      <div class="label">Upcoming sessions</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <h3>Upcoming Sessions</h3>
+
+  {% if upcoming_sessions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Type</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for session in upcoming_sessions %}
+        <tr>
+          <td class="mono">{{ session.visited_on }}</td>
+          <td>{{ session.kind or 'Therapy' }}</td>
+          <td>{{ session.note or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty">No upcoming sessions scheduled.</div>
+  {% endif %}
+
+  <div class="divider"></div>
+
+  <h3>Recent Sessions</h3>
+
+  {% if recent_sessions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Status</th>
+          <th>Type</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for session in recent_sessions %}
+        <tr>
+          <td class="mono">{{ session.visited_on }}</td>
+          <td>
+            {{ (session.status or ('attended' if session.attended else 'missed')) | title }}
+          </td>
+          <td>{{ session.kind or 'Therapy' }}</td>
+          <td>{{ session.note or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty">No session history recorded yet.</div>
+  {% endif %}
+</section>
+
 <!-- ---------------- monitoring ---------------- -->
+
 <h2 id="monitoring">Daily activity monitoring</h2>
 <p class="lede">
   What the historical export cannot show. Prescribed activities and caregiver check-ins

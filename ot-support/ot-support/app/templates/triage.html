@@ -43,6 +43,115 @@
   </form>
 </div>
 
+<div class="grid cols-2" style="margin-bottom:20px">
+
+  <div class="card">
+    <h2>Children needing a call</h2>
+
+    {% if call_children %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Child</th>
+              <th>Reference</th>
+              <th>Reason</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {% for child in call_children %}
+            <tr>
+              <td>{{ child.child_name }}</td>
+
+              <td class="mono">
+                {{ child.display_ref }}
+              </td>
+
+              <td>
+                {% for reason in child.call_reasons %}
+                  <div class="small">• {{ reason }}</div>
+                {% endfor %}
+              </td>
+
+              <td style="white-space:nowrap">
+                <span class="badge accent">CALL NEEDED</span>
+                <br>
+                <a href="/live/{{ child.child_id }}" class="small">
+                  Open child
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">
+        No children currently meet the call-needed rules.
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Disengagement risk</h2>
+
+    {% if disengagement_children %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Child</th>
+              <th>Reference</th>
+              <th>Level</th>
+              <th>Signals</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {% for child in disengagement_children %}
+            <tr>
+              <td>{{ child.child_name }}</td>
+
+              <td class="mono">
+                {{ child.display_ref }}
+              </td>
+
+              <td>
+                {% if child.disengagement_level == "HIGH" %}
+                  <span class="badge accent">HIGH</span>
+                {% else %}
+                  <span class="badge neutral">WATCH</span>
+                {% endif %}
+              </td>
+
+              <td>
+                {% for signal in child.risk_signals %}
+                  <div class="small">• {{ signal }}</div>
+                {% endfor %}
+              </td>
+
+              <td>
+                <a href="/live/{{ child.child_id }}" class="small">
+                  Open child
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">
+        No children are currently flagged for disengagement monitoring.
+      </div>
+    {% endif %}
+  </div>
+
+</div>
+
 {% for item in items %}
 <div class="card">
   <div class="row-between">

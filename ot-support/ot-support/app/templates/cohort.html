@@ -1,15 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Cohort - OT Support{% endblock %}
 {% block content %}
-
 <h1>Cohort</h1>
-<p class="lede">{{ total }} children, ordered by mean occupational-performance severity.</p>
 
+<a href="/children/download" class="button" style="margin-bottom:16px; display:inline-block;">
+    Download All Children (Excel)
+</a>
+
+<p class="lede">{{ total }} children, ordered by mean occupational-performance severity.</p>
 <div class="card">
   <form method="get" action="/cohort" class="inline">
-    <div class="field">
-      <label>Search child ID</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="OT-...">
+    <div class="field"><label>Search child name, ID or reference</label>
+     <input
+  type="text"
+  name="q"
+  value="{{ q }}"
+placeholder="e.g. Mary, FCME-ABC123, FCLA-DEF456, FCMK-GHI789, FCLO-JKL012, FCLON-MNO345, GS-PQR678,FCK0R-YZA456"
+  title="Search using the child's clinic reference"
+>
     </div>
     <div class="field">
       <label>Diagnosis</label>
@@ -27,6 +35,20 @@
         <option value="true" {% if include_quarantined %}selected{% endif %}>Include</option>
       </select>
     </div>
+    <div class="field">
+  <label>Home programme</label>
+  <select name="home_programme">
+    <option value="" {% if not home_programme %}selected{% endif %}>
+      All
+    </option>
+    <option value="yes" {% if home_programme == "yes" %}selected{% endif %}>
+      On home programme
+    </option>
+    <option value="no" {% if home_programme == "no" %}selected{% endif %}>
+      No home programme
+    </option>
+  </select>
+</div>
     <button type="submit">Filter</button>
   </form>
 </div>
@@ -35,42 +57,173 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr>
-          <th>Child</th><th>Age</th><th>Severity</th><th>Diagnosis</th>
-          <th>Referral</th><th></th>
-        </tr>
-      </thead>
+  <tr>
+    <th>Child Name</th>
+    <th>Child ID</th>
+    <th>Age</th>
+    <th>Severity</th>
+    <th>Diagnosis</th>
+    <th>Home programme</th>
+    <th>Therapy</th>
+    <th>Last attended</th>
+    <th>ADL</th>
+    <th>Gross motor</th>
+    <th>Fine motor</th>
+    <th>Sensory</th>
+    <th>Disengagement</th>
+    <th>Call</th>
+    <th>Action</th>
+  </tr>
+</thead>
       <tbody>
-      {% for r in rows %}
+        {% for r in rows %}
         <tr>
-          <td><a href="/child/{{ r.id }}" class="mono">{{ r.id }}</a>
-            {% if r.quarantined %}<span class="badge neutral">stub</span>{% endif %}
-          </td>
-          <td class="small">{% if r.age_months %}{{ (r.age_months / 12) | round(1) }} y{% else %}&mdash;{% endif %}</td>
-          <td style="min-width:130px">
-            {% if r.severity is not none %}
-            {% set pct = (r.severity * 100) | round(0) | int %}
-            <div class="bar" style="width:100px;display:inline-block;vertical-align:middle">
-              <i class="{% if pct >= 70 %}high{% elif pct >= 35 %}moderate{% endif %}" style="width: {{ pct }}%"></i>
-            </div>
-            <span class="small muted" style="margin-left:6px">{{ pct }}</span>
-            {% else %}&mdash;{% endif %}
-          </td>
           <td>
-            <div class="pill-list">
-              {% for d in r.dx %}<span class="badge neutral">{{ d }}</span>{% endfor %}
-            </div>
+            <div>{{ r.name }}</div>
           </td>
+
           <td>
-            {% if r.referral is true %}<span class="badge accent">yes</span>
-            {% elif r.referral is false %}<span class="badge neutral">no</span>
-            {% else %}&mdash;{% endif %}
+            <a href="{{ r.url or '/child/' ~ r.id }}" class="mono">
+              {{ r.id }}
+            </a>
           </td>
-          <td style="text-align:right"><a href="/child/{{ r.id }}" class="small">Open &rarr;</a></td>
-        </tr>
-      {% else %}
-        <tr><td colspan="6" class="empty">No children match.</td></tr>
+
+<td class="small">
+  {% if r.age %}
+    {{ r.age }}
+  {% elif r.age_months %}
+    {{ (r.age_months / 12) | round(1) }} y
+  {% else %}
+    &mdash;
+  {% endif %}
+</td>
+
+<td style="min-width:130px">
+  {% if r.severity_label %}
+    <strong>{{ r.severity_label }}</strong>
+  {% elif r.severity is not none %}
+    {% set pct = (r.severity * 100) | round(0) | int %}
+    <div class="small muted">{{ pct }}%</div>
+  {% else %}
+    &mdash;
+  {% endif %}
+</td>
+
+<td>
+  {% if r.diagnosis %}
+    <span class="badge neutral">{{ r.diagnosis }}</span>
+  {% else %}
+    <div class="pill-list">
+      {% for d in r.dx %}
+        <span class="badge neutral">{{ d }}</span>
       {% endfor %}
+    </div>
+  {% endif %}
+</td>
+
+          <td>
+            {% if r.get('has_home_programme', False) %}
+              <span class="badge accent">Yes</span>
+              <div class="small" style="margin-top:6px">
+                {% for p in r.get('home_programmes', []) %}
+                  <div>{{ p.activity }}</div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <span class="badge neutral">No</span>
+            {% endif %}
+          </td>
+
+          <td>
+            {{ r.sessions_attended or 0 }} attended<br>
+            {{ r.sessions_missed or 0 }} missed<br>
+            {{ r.sessions_cancelled or 0 }} cancelled
+          </td>
+
+          <td>
+            {% if r.last_attended %}
+              {{ r.last_attended }}
+              {% if r.days_since_last_attended is not none %}
+                <br>
+                <span class="small muted">
+                  {{ r.days_since_last_attended }} days ago
+                </span>
+              {% endif %}
+            {% else %}
+              —
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.adl_declined %}
+              <span class="badge accent">Declined</span>
+            {% elif r.adl_latest is not none %}
+              {{ (r.adl_latest * 100) | round(0) }}%
+            {% else %}
+              —
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.gross_motor is not none %}
+              {{ (r.gross_motor * 100) | round(0) }}%
+            {% else %}
+              —
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.fine_motor is not none %}
+              {{ (r.fine_motor * 100) | round(0) }}%
+            {% else %}
+              —
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.sensory is not none %}
+              {{ (r.sensory * 100) | round(0) }}%
+            {% else %}
+              —
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.disengagement_level == "HIGH" %}
+              <span class="badge accent">HIGH</span>
+            {% elif r.disengagement_level == "WATCH" %}
+              <span class="badge neutral">WATCH</span>
+            {% else %}
+              <span class="badge neutral">LOW</span>
+            {% endif %}
+          </td>
+
+          <td>
+            {% if r.call_needed %}
+              <span class="badge accent">CALL NEEDED</span>
+              <div class="small" style="margin-top:6px">
+                {% for reason in r.call_reasons %}
+                  <div>• {{ reason }}</div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <span class="badge neutral">No call flag</span>
+            {% endif %}
+          </td>
+
+          <td style="text-align:right; white-space:nowrap">
+            <a href="/assess?child_id={{ r.id }}" class="small">
+              Reassess
+            </a>
+            &nbsp;
+            <a href="{{ r.url or '/child/' ~ r.id }}" class="small">
+              Open
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="14" class="empty">No children match.</td></tr>
+        {% endfor %}
       </tbody>
     </table>
   </div>
@@ -80,10 +233,10 @@
     <span class="small muted">Page {{ page }} of {{ pages }}</span>
     <div class="pill-list">
       {% if page > 1 %}
-      <a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&page={{ page - 1 }}">Previous</a>
+     <a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&home_programme={{ home_programme }}&page={{ page - 1 }}">Previous</a>
       {% endif %}
       {% if page < pages %}
-      <a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&page={{ page + 1 }}">Next</a>
+<a class="btn small" href="/cohort?q={{ q }}&dx={{ dx }}&include_quarantined={{ include_quarantined }}&home_programme={{ home_programme }}&page={{ page + 1 }}">Next</a>
       {% endif %}
     </div>
   </div>

@@ -8,6 +8,18 @@
   scored immediately, and joins the triage worklist. The next training run picks it up.
 </p>
 
+<div class="card">
+  <h2>Child already registered?</h2>
+  <p class="small muted">
+    If this child has visited the clinic before, search for the existing record
+    and complete a reassessment instead of registering the child again.
+  </p>
+
+  <a href="/assess" class="btn btn-primary">
+    Search existing child for reassessment
+  </a>
+</div>
+
 <div class="notice">
   <strong>No names are stored</strong>
   The child receives a pseudonymous id at registration. Use your own clinic file
@@ -19,9 +31,55 @@
   <div class="card">
     <h2>Child</h2>
     <div class="inline">
-      <div class="field">
-        <label>Clinic reference (not a name)</label>
-        <input type="text" name="display_ref" placeholder="e.g. FUR-2026-104">
+     <div class="field">
+    <label>Child's Name</label>
+    <input
+        type="text"
+        name="child_name"
+        placeholder="Enter child's full name"
+        required
+    >
+</div>
+<div class="field">
+    <label>Age</label>
+    <input
+        type="text"
+        name="age"
+        placeholder="e.g. 4 years"
+        required
+    >
+</div>
+
+<div class="field">
+    <label>Severity</label>
+    <select name="severity" required>
+        <option value="">Select severity</option>
+        <option value="Low">Low</option>
+        <option value="Moderate">Moderate</option>
+        <option value="High">High</option>
+    </select>
+</div>
+
+<div class="field">
+    <label>Diagnosis</label>
+    <input
+        type="text"
+        name="diagnosis"
+        placeholder="Enter diagnosis"
+        required
+    >
+</div>
+
+<div class="field">
+    <label>Clinic reference (not a name)</label>
+    <input
+        type="text"
+        name="display_ref"
+        placeholder="e.g. FCME/100/2020"
+        pattern="^(FCLA|FCKOR|FCLO|FCLON|GS|FCMK|FCME)/[0-9]+/[0-9]{4}$"
+        title="Use format PREFIX/NUMBER/YEAR, e.g. FCME/100/2020"
+        required
+>
       </div>
       <div class="field">
         <label>Date of birth</label>
@@ -37,13 +95,25 @@
       </div>
     </div>
     <div class="inline" style="margin-top:10px">
-      <div class="field">
-        <label>Guardian</label>
-        <select name="child.guardian_relationship">
-          <option>Mother</option><option>Father</option>
-          <option>Grand Parent</option><option>Other</option>
-        </select>
-      </div>
+<div class="field">
+  <label>Guardian</label>
+  <select name="child.guardian_relationship">
+    <option>Mother</option>
+    <option>Father</option>
+    <option>Grand Parent</option>
+    <option>Other</option>
+  </select>
+</div>
+
+<div class="field">
+  <label>Guardian phone number</label>
+  <input
+    type="tel"
+    name="child.guardian_phone"
+    placeholder="e.g. 0712345678"
+    required
+  >
+</div>
       <div class="field">
         <label>Delivery</label>
         <select name="child.delivery_mode">
@@ -118,7 +188,7 @@
 
   <div class="grid cols-2">
     <div class="card">
-      <h2>Diagnosis</h2>
+      <h2>OTIMPRESSION</h2>
       <div class="checkgrid">
         {% for d in dx_options %}
         <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
@@ -126,10 +196,10 @@
       </div>
     </div>
     <div class="card">
-      <h2>Comorbid problems</h2>
+      <h2>Comorbid Problems</h2>
       <div class="checkgrid">
-        {% for f in flags %}
-        <label><input type="checkbox" name="flag.{{ f }}"> {{ f }}</label>
+        {% for d in dx_options %}
+        <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
         {% endfor %}
       </div>
     </div>
@@ -153,7 +223,10 @@
       <tbody>
       {% for c in recent %}
         <tr>
-          <td><a href="/live/{{ c.child_id }}" class="mono">{{ c.child_id }}</a></td>
+          <td>
+  <div>{{ c.child_name or 'Name not recorded' }}</div>
+  <div class="small muted mono">{{ c.child_id }}</div>
+</td>
           <td class="small">{{ c.display_ref or '—' }}</td>
           <td class="small muted">{{ c.created_at[:16].replace('T', ' ') }}</td>
           <td style="text-align:right"><a href="/live/{{ c.child_id }}" class="small">Open &rarr;</a></td>

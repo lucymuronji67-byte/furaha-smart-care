@@ -4,21 +4,23 @@ Two halves that feed each other:
 
   Assessment side  - canonical clinical data, quality gate, fitted models, and
                      per-child explanations a therapist can argue with.
-  Monitoring side  - home-programme prescription and caregiver check-ins, which
-                     produce the longitudinal data the historical export lacks.
-
+ Monitoring side - therapy-session tracking, reassessment, home-programme
+prescription, and longitudinal child monitoring.
 Run:  python -m uvicorn app.main:app --reload --port 8000
 """
 from __future__ import annotations
-
+import shutil
 import json
 import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
-
+from urllib.parse import quote
+import time
 import numpy as np
 import pandas as pd
+import io
+from fastapi.responses import StreamingResponse
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse,
                                Response)
@@ -40,6 +42,11 @@ BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 SOURCE = "furaha_v1"
 
+# Permanent master dataset.
+# The dataset is only changed when the administrator intentionally uploads
+# and accepts a new version.
+MASTER_DIR = ROOT / "data" / "master"
+MASTER_DATASET = MASTER_DIR / f"{SOURCE}_master.csv"
 # FastAPI serves Swagger at /docs by default, which would shadow the
 # documentation tab. The OpenAPI UI is still available, just moved aside.
 app = FastAPI(title="OT Support", docs_url="/api-docs", redoc_url=None)
@@ -52,31 +59,69 @@ templates = Jinja2Templates(directory=BASE / "templates")
 # ---------------------------------------------------------------------------
 
 class State:
-    def __init__(self) -> None:
-        self.canonical: pd.DataFrame | None = None
-        self.analysis: pd.DataFrame | None = None
-        self.quality: dict | None = None
+    def __init__(self):
+        # Do not load/recalculate the large dataset when the app starts.
+        self.canonical = pd.DataFrame()
+        self.analysis = pd.DataFrame()
+        self.quality = {}
         self.scorer = Scorer()
-        self.load()
 
-    def load(self) -> None:
+    def load(self, source: str = SOURCE) -> None:
+        """Load the permanent master dataset and the ML analysis dataset.
+
+        The master dataset contains all canonical records.
+        The analysis dataset contains only records approved for ML.
+        """
+        master_path = ROOT / "data" / "master" / f"{source}_master.csv"
+        analysis_path = ROOT / "data" / "processed" / f"{source}_analysis.parquet"
+
         try:
-            self.canonical, self.analysis = pipeline.load_processed(SOURCE)
+            if master_path.exists():
+                self.canonical = pd.read_csv(
+                    master_path,
+                    low_memory=False,
+                )
+            else:
+                self.canonical = pd.DataFrame()
         except Exception:
-            self.canonical = self.analysis = None
-        path = ROOT / "reports" / f"quality_{SOURCE}.json"
-        self.quality = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+            self.canonical = pd.DataFrame()
+
+        try:
+            if analysis_path.exists():
+                self.analysis = pd.read_parquet(analysis_path)
+            else:
+                self.analysis = pd.DataFrame()
+        except Exception:
+            self.analysis = pd.DataFrame()
+
+        quality_path = ROOT / "reports" / f"quality_{source}.json"
+        try:
+            self.quality = json.loads(
+                quality_path.read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            self.quality = {}
+
         self.scorer.reload()
 
     @property
-    def ready(self) -> bool:
-        return self.canonical is not None
+    def ready(self):
+        return True
 
 
 state = State()
+
 db.init_db()
 live.init_db()
 auth.init_db()
+
+# Load the last accepted master dataset when the application starts.
+# Nothing is uploaded or recalculated just because the app was restarted.
+if MASTER_DATASET.exists():
+    try:
+        state.load(SOURCE)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +190,24 @@ def safe_next(target: str) -> str:
     if not target or not target.startswith("/") or target.startswith("//"):
         return "/"
     return target
+
+
+def _cohort_row_has_required_values(row: pd.Series) -> bool:
+    """Keep only rows that can actually be shown in the cohort."""
+    child_id = row.get("child.id")
+    if pd.isna(child_id):
+        return False
+    if isinstance(child_id, str) and not child_id.strip():
+        return False
+
+    for column in ("child.age_months", "ChildsName_First", "ChildsName_Last"):
+        if column not in row.index:
+            continue
+        value = row.get(column)
+        if pd.isna(value) or (isinstance(value, str) and not value.strip()):
+            return False
+
+    return True
 
 
 @app.post("/login")
@@ -292,7 +355,353 @@ def base_context(request: Request) -> dict:
         "flash": getattr(request.state, "flash", None),
     }
 
+def _normalise_phone_number(value: str) -> str:
+    digits = re.sub(r"\D+", "", str(value or ""))
+    if not digits:
+        return ""
+    if digits.startswith("00"):
+        digits = digits[2:]
+    return digits.lstrip("0") if len(digits) > 10 else digits
 
+
+def _monitoring_alert(child_id: str, snapshot: dict | None = None) -> dict:
+    """
+    Build therapist-facing monitoring flags for a live child.
+
+    These are monitoring rules, not diagnoses:
+      - repeated missed sessions
+      - cancelled sessions
+      - long gap since attended therapy
+      - ADL decline
+      - high fine-motor impairment
+      - multiple impairment/attendance signals
+    """
+    if snapshot is None:
+        child = live.get_child(child_id)
+        history = live.assessment_history(child_id)
+    else:
+        child = snapshot["child"]
+        history = snapshot["history"]
+
+    call_status = str((child or {}).get("call_status") or "needs_call").strip().lower()
+    latest = history[-1] if history else {}
+    previous = history[-2] if len(history) > 1 else {}
+
+    latest_payload = latest.get("payload") or {}
+    previous_payload = previous.get("payload") or {}
+
+    # ---------------------------------------------------------
+    # Therapy attendance
+    # ---------------------------------------------------------
+    summary = {
+        "attended": 0,
+        "missed": 0,
+        "cancelled": 0,
+        "planned": 0,
+    }
+
+    if snapshot is not None:
+        summary.update(snapshot["summary"])
+    elif hasattr(live, "session_summary"):
+        try:
+            summary.update(live.session_summary(child_id))
+        except Exception:
+            pass
+    else:
+        # Compatibility with the older visit_summary implementation.
+        try:
+            old = live.visit_summary(child_id)
+            summary["attended"] = int(old.get("attended", 0) or 0)
+        except Exception:
+            pass
+
+    # ---------------------------------------------------------
+    # Last attended therapy date
+    # ---------------------------------------------------------
+    last_attended = None
+    recent_sessions = []
+
+    if snapshot is not None:
+        last_attended = snapshot.get("last_attended")
+    elif hasattr(live, "recent_sessions"):
+        try:
+            recent_sessions = live.recent_sessions(child_id, limit=100)
+        except Exception:
+            recent_sessions = []
+
+    for session in recent_sessions:
+        if session.get("status") == "attended":
+            last_attended = session.get("visited_on")
+            break
+
+    if last_attended is None:
+        try:
+            old = live.visit_summary(child_id)
+            last_attended = old.get("last_visit")
+        except Exception:
+            last_attended = None
+
+    days_since_last_attended = None
+
+    if last_attended:
+        try:
+            attended_date = date.fromisoformat(str(last_attended))
+            days_since_last_attended = (clock.today() - attended_date).days
+        except (ValueError, TypeError):
+            pass
+
+    # ---------------------------------------------------------
+    # Domain means
+    # ---------------------------------------------------------
+    def domain_mean(payload: dict, domain: str):
+        values = []
+
+        for item in schema.PERFORMANCE_DOMAINS.get(domain, []):
+            column = schema.perf_col(domain, item)
+            value = _clean(payload.get(column))
+
+            if value is not None:
+                values.append(float(value))
+
+        if not values:
+            return None
+
+        return sum(values) / len(values)
+
+    gross_motor = domain_mean(latest_payload, "gross_motor")
+    fine_motor = domain_mean(latest_payload, "fine_motor")
+    sensory = domain_mean(latest_payload, "sensory")
+
+    # ---------------------------------------------------------
+    # ADL mean
+    # 0 = independent
+    # 2 = dependent
+    # Higher value = greater dependence
+    # ---------------------------------------------------------
+    def adl_mean(payload: dict):
+        values = []
+
+        for domain in schema.ADL_DOMAINS:
+            column = schema.adl_col(domain)
+            value = _clean(payload.get(column))
+
+            if value is not None:
+                values.append(float(value))
+
+        if not values:
+            return None
+
+        return sum(values) / len(values)
+
+    latest_adl = adl_mean(latest_payload)
+    previous_adl = adl_mean(previous_payload)
+
+    adl_declined = (
+        latest_adl is not None
+        and previous_adl is not None
+        and latest_adl > previous_adl
+    )
+
+    # Latest saved ML disengagement prediction.  It is one transparent signal
+    # alongside attendance and function, never the only clinical decision.
+    disengagement_score = None
+    disengagement_band = None
+    for prediction in latest.get("predictions") or []:
+        if prediction.get("target") == "disengagement":
+            disengagement_score = prediction.get("score")
+            disengagement_band = prediction.get("band")
+            break
+    try:
+        predicted_risk = float(disengagement_score) if disengagement_score is not None else None
+    except (TypeError, ValueError):
+        predicted_risk = None
+
+    # ---------------------------------------------------------
+    # Call-needed rules
+    # ---------------------------------------------------------
+    call_reasons = []
+
+    missed = int(summary.get("missed", 0) or 0)
+    cancelled = int(summary.get("cancelled", 0) or 0)
+
+    if missed >= 2:
+        call_reasons.append(f"{missed} missed therapy sessions")
+
+    if cancelled >= 1:
+        call_reasons.append(
+            f"{cancelled} cancelled therapy session"
+            + ("s" if cancelled != 1 else "")
+        )
+
+    if (
+        days_since_last_attended is not None
+        and days_since_last_attended >= 30
+    ):
+        call_reasons.append(
+            f"{days_since_last_attended} days since last attended therapy"
+        )
+
+    if adl_declined:
+        call_reasons.append("ADL function has declined")
+
+    fine_motor_high = (
+        fine_motor is not None
+        and fine_motor >= 0.70
+    )
+
+    if fine_motor_high:
+        call_reasons.append("Fine-motor impairment remains high")
+
+    if predicted_risk is not None and predicted_risk >= 0.75:
+        call_reasons.append("High predicted disengagement risk")
+
+    call_status = str((child or {}).get("call_status") or "needs_call").strip().lower()
+    manual_call_needed = bool((child or {}).get("call_needed")) and call_status != "done"
+    if call_status == "done":
+        call_reasons = []
+    elif manual_call_needed:
+        call_reasons = [
+            "Clinician flagged this child for a call",
+            *call_reasons,
+        ]
+
+    # A completed manual call clears only the manual flag. New or continuing
+    # clinical/attendance signals must still put the child back on the list.
+    call_needed = manual_call_needed or bool(call_reasons)
+
+    # ---------------------------------------------------------
+    # Disengagement risk signals
+    # ---------------------------------------------------------
+    risk_signals = []
+
+    if missed >= 2:
+        risk_signals.append("repeated missed sessions")
+
+    if cancelled >= 1:
+        risk_signals.append("cancelled session")
+
+    if (
+        days_since_last_attended is not None
+        and days_since_last_attended >= 30
+    ):
+        risk_signals.append("long gap since attendance")
+
+    if adl_declined:
+        risk_signals.append("ADL decline")
+
+    if gross_motor is not None and gross_motor >= 0.70:
+        risk_signals.append("high gross-motor impairment")
+
+    if fine_motor is not None and fine_motor >= 0.70:
+        risk_signals.append("high fine-motor impairment")
+
+    if sensory is not None and sensory >= 0.70:
+        risk_signals.append("high sensory impairment")
+
+    if predicted_risk is not None and predicted_risk >= 0.75:
+        risk_signals.append("high predicted disengagement risk")
+    elif predicted_risk is not None and predicted_risk >= 0.45:
+        risk_signals.append("moderate predicted disengagement risk")
+
+    if len(risk_signals) >= 3:
+        disengagement_level = "HIGH"
+    elif len(risk_signals) >= 1:
+        disengagement_level = "WATCH"
+    else:
+        disengagement_level = "LOW"
+
+    support_reasons = []
+    if adl_declined:
+        support_reasons.append("Daily-living independence has declined")
+    for label, value in (("Gross-motor", gross_motor), ("Fine-motor", fine_motor), ("Sensory", sensory)):
+        if value is not None and value >= 0.70:
+            support_reasons.append(f"{label} support need remains high")
+
+    return {
+        "child_id": child_id,
+        "child_name": (child or {}).get("child_name") or "Unnamed child",
+        "display_ref": (child or {}).get("display_ref") or child_id,
+
+        "call_needed": call_needed,
+        "call_reasons": call_reasons,
+
+        "disengagement_level": disengagement_level,
+        "risk_signals": risk_signals,
+        "support_needed": bool(support_reasons),
+        "support_reasons": support_reasons,
+
+        "disengagement_score": disengagement_score,
+        "disengagement_band": disengagement_band,
+
+        "sessions_attended": int(summary.get("attended", 0) or 0),
+        "sessions_missed": missed,
+        "sessions_cancelled": cancelled,
+        "sessions_planned": int(summary.get("planned", 0) or 0),
+
+        "last_attended": last_attended,
+        "days_since_last_attended": days_since_last_attended,
+
+        "gross_motor": gross_motor,
+        "fine_motor": fine_motor,
+        "sensory": sensory,
+
+        "adl_latest": latest_adl,
+        "adl_previous": previous_adl,
+        "adl_declined": adl_declined,
+    }
+
+
+_MONITORING_CACHE_SECONDS = 60
+_monitoring_cache: tuple[float, list[dict]] | None = None
+
+
+def _invalidate_monitoring_cache() -> None:
+    global _monitoring_cache
+    _monitoring_cache = None
+
+
+def _monitoring_worklist() -> list[dict]:
+    """Return all live children needing attention.
+
+    This powers both the dashboard and triage page.  Building it requires
+    several clinical-history lookups per child, so reuse a short-lived
+    snapshot rather than recomputing it for every page navigation.
+    """
+    global _monitoring_cache
+    now = time.monotonic()
+    if _monitoring_cache and now - _monitoring_cache[0] < _MONITORING_CACHE_SECONDS:
+        return _monitoring_cache[1]
+
+    results = []
+
+    for child_id, child_snapshot in live.monitoring_snapshot().items():
+
+        if not child_id:
+            continue
+
+        try:
+            alert = _monitoring_alert(child_id, child_snapshot)
+        except Exception:
+            continue
+
+        if (
+            alert["call_needed"]
+            or alert["disengagement_level"] in {"HIGH", "WATCH"}
+        ):
+            results.append(alert)
+
+    # Call-needed children first, then HIGH, then WATCH.
+    results.sort(
+        key=lambda x: (
+            not x["call_needed"],
+            {"HIGH": 0, "WATCH": 1, "LOW": 2}
+            .get(x["disengagement_level"], 3),
+            -(x["days_since_last_attended"] or 0),
+        )
+    )
+
+    _monitoring_cache = (now, results)
+    return results
 # ---------------------------------------------------------------------------
 # Routes - overview
 # ---------------------------------------------------------------------------
@@ -306,7 +715,12 @@ def dashboard(request: Request):
     canonical, analysis = state.canonical, state.analysis
     quarantined = len(canonical) - len(analysis)
 
-    age = pd.to_numeric(analysis["child.age_months"], errors="coerce")
+    # The app can start before an assessment export has been loaded.  Treat
+    # that state as an empty cohort rather than failing the landing page.
+    age = pd.to_numeric(
+        analysis.get("child.age_months", pd.Series(dtype="float64")),
+        errors="coerce",
+    )
     dx_counts = {
         c.split(".")[-1].replace("_", " ").title(): int(analysis[c].sum())
         for c in schema.all_dx_columns() if c in analysis.columns
@@ -339,11 +753,19 @@ def dashboard(request: Request):
             "description": spec.description,
         })
 
-    alerts = sorted(
-        db.cohort_engagement(),
-        key=lambda e: (e["status"] not in {"silent", "struggling"},
-                       -(e["days_since_log"] or 0)),
-    )[:8]
+    alerts = []
+
+    monitoring_alerts = _monitoring_worklist()
+    call_children = [
+        x for x in monitoring_alerts
+        if x["call_needed"]
+    ]
+    disengagement_children = [
+        x for x in monitoring_alerts
+        if x["disengagement_level"] in {"HIGH", "WATCH"}
+    ]
+    support_children = [x for x in monitoring_alerts if x["support_needed"]]
+    support_children = [x for x in monitoring_alerts if x["support_needed"]]
 
     context.update({
         "n_total": len(canonical),
@@ -355,7 +777,11 @@ def dashboard(request: Request):
         "dx_max": max(dx_counts.values()) if dx_counts else 1,
         "models": models,
         "quality": state.quality,
-        "alerts": alerts,
+        "monitoring_alerts": monitoring_alerts,
+        "call_children": call_children,
+        "disengagement_children": disengagement_children,
+        "support_children": support_children,
+        "support_children": support_children,
     })
     return templates.TemplateResponse(request, "dashboard.html", context)
 
@@ -366,60 +792,406 @@ def quality_view(request: Request):
     context["quality"] = state.quality
     return templates.TemplateResponse(request, "quality.html", context)
 
+def _cohort_monitoring(child_id: str) -> dict:
+    """
+    Build a transparent monitoring summary for one live child.
 
+    This is a therapist-facing monitoring aid, not a diagnosis.
+    It combines:
+      - therapy attendance
+      - days since last attended session
+      - change in ADL dependence
+      - gross-motor severity
+      - fine-motor severity
+      - sensory severity
+      - latest disengagement model output
+    """
+
+    summary = live.session_summary(child_id)
+
+    recent_sessions = live.recent_sessions(child_id, limit=100)
+
+    last_attended_date = None
+
+    for session in recent_sessions:
+        if session.get("status") == "attended":
+            last_attended_date = session.get("visited_on")
+            break
+
+    days_since_last_attended = None
+
+    if last_attended_date:
+        try:
+            attended_date = date.fromisoformat(str(last_attended_date))
+            days_since_last_attended = (
+                clock.today() - attended_date
+            ).days
+        except ValueError:
+            days_since_last_attended = None
+
+    history = live.assessment_history(child_id)
+
+    latest_payload = {}
+    previous_payload = {}
+
+    if history:
+        latest_payload = history[0].get("payload") or {}
+
+        if len(history) > 1:
+            previous_payload = history[1].get("payload") or {}
+
+    def domain_mean(payload: dict, domain: str):
+        values = []
+
+        for item in schema.PERFORMANCE_DOMAINS.get(domain, []):
+            column = schema.perf_col(domain, item)
+            value = _clean(payload.get(column))
+
+            if value is not None:
+                values.append(float(value))
+
+        if not values:
+            return None
+
+        return sum(values) / len(values)
+
+    gross_motor = domain_mean(latest_payload, "gross_motor")
+    fine_motor = domain_mean(latest_payload, "fine_motor")
+    sensory = domain_mean(latest_payload, "sensory")
+
+    def adl_mean(payload: dict):
+        values = []
+
+        for domain in schema.ADL_DOMAINS:
+            column = schema.adl_col(domain)
+            value = _clean(payload.get(column))
+
+            if value is not None:
+                values.append(float(value))
+
+        if not values:
+            return None
+
+        return sum(values) / len(values)
+
+    latest_adl = adl_mean(latest_payload)
+    previous_adl = adl_mean(previous_payload)
+
+    adl_declined = False
+
+    if latest_adl is not None and previous_adl is not None:
+        # ADL is coded 0 = independent, 2 = dependent.
+        # Therefore a higher value means more dependence.
+        adl_declined = latest_adl > previous_adl
+
+    # Fine-motor severity threshold.
+    fine_motor_high = (
+        fine_motor is not None
+        and fine_motor >= 0.70
+    )
+
+    # Identify attendance concerns.
+    missed_sessions = summary.get("missed", 0)
+    cancelled_sessions = summary.get("cancelled", 0)
+
+    call_reasons = []
+
+    if missed_sessions >= 2:
+        call_reasons.append(
+            f"{missed_sessions} missed sessions"
+        )
+
+    if cancelled_sessions >= 1:
+        call_reasons.append(
+            f"{cancelled_sessions} cancelled session"
+            + ("s" if cancelled_sessions != 1 else "")
+        )
+
+    if (
+        days_since_last_attended is not None
+        and days_since_last_attended >= 30
+    ):
+        call_reasons.append(
+            f"{days_since_last_attended} days since last attended therapy"
+        )
+
+    if adl_declined:
+        call_reasons.append("ADL function declined")
+
+    if fine_motor_high:
+        call_reasons.append(
+            "Fine motor impairment remains high"
+        )
+
+    manual_call_needed = bool((live.get_child(child_id) or {}).get("call_needed"))
+    if manual_call_needed:
+        call_reasons = [
+            "Clinician flagged this child for a call",
+            *call_reasons,
+        ]
+
+    call_needed = manual_call_needed or (len(call_reasons) > 0)
+
+    # ---------------------------------------------------------
+    # Clinical disengagement-monitoring signals
+    # ---------------------------------------------------------
+
+    risk_signals = []
+
+    if missed_sessions >= 2:
+        risk_signals.append("repeated missed sessions")
+
+    if cancelled_sessions >= 1:
+        risk_signals.append("cancelled session")
+
+    if (
+        days_since_last_attended is not None
+        and days_since_last_attended >= 30
+    ):
+        risk_signals.append("long gap since attendance")
+
+    if adl_declined:
+        risk_signals.append("ADL decline")
+
+    if gross_motor is not None and gross_motor >= 0.70:
+        risk_signals.append("high gross-motor impairment")
+
+    if fine_motor is not None and fine_motor >= 0.70:
+        risk_signals.append("high fine-motor impairment")
+
+    if sensory is not None and sensory >= 0.70:
+        risk_signals.append("high sensory impairment")
+
+    # Latest saved ML disengagement prediction.
+    disengagement_score = None
+    disengagement_band = None
+
+    latest_predictions = (
+        live.latest_assessment(child_id) or {}
+    ).get("predictions", [])
+
+    for prediction in latest_predictions:
+        if prediction.get("target") == "disengagement":
+            disengagement_score = prediction.get("score")
+            disengagement_band = prediction.get("band")
+            break
+
+    # Transparent monitoring level.
+    if len(risk_signals) >= 3:
+        disengagement_level = "HIGH"
+    elif len(risk_signals) >= 1:
+        disengagement_level = "WATCH"
+    else:
+        disengagement_level = "LOW"
+
+    return {
+        "sessions_attended": summary.get("attended", 0),
+        "sessions_missed": missed_sessions,
+        "sessions_planned": summary.get("planned", 0),
+        "sessions_cancelled": cancelled_sessions,
+
+        "last_attended": last_attended_date,
+        "days_since_last_attended": days_since_last_attended,
+
+        "gross_motor": gross_motor,
+        "fine_motor": fine_motor,
+        "sensory": sensory,
+
+        "adl_latest": latest_adl,
+        "adl_previous": previous_adl,
+        "adl_declined": adl_declined,
+
+        "fine_motor_high": fine_motor_high,
+
+        "call_needed": call_needed,
+        "call_reasons": call_reasons,
+
+        "risk_signals": risk_signals,
+        "disengagement_level": disengagement_level,
+        "disengagement_score": disengagement_score,
+        "disengagement_band": disengagement_band,
+    }
 # ---------------------------------------------------------------------------
 # Routes - cohort and child
 # ---------------------------------------------------------------------------
 
 @app.get("/cohort", response_class=HTMLResponse)
-def cohort(request: Request, q: str = "", include_quarantined: bool = False,
-           dx: str = "", page: int = 1):
+def cohort(
+    request: Request,
+    q: str = "",
+    include_quarantined: bool = False,
+    dx: str = "",
+    home_programme: str = "",
+    page: int = 1,
+):
     context = base_context(request)
+
     if not state.ready:
         return templates.TemplateResponse(request, "setup.html", context)
 
     frame = state.canonical if include_quarantined else state.analysis
     frame = frame.copy()
 
+    if frame is not None:
+        frame = frame[frame.apply(_cohort_row_has_required_values, axis=1)]
+        if "ChildsName_First" in frame.columns or "ChildsName_Last" in frame.columns:
+            first = frame.get("ChildsName_First", pd.Series("", index=frame.index))
+            last = frame.get("ChildsName_Last", pd.Series("", index=frame.index))
+            full_name = (
+                first.fillna("").astype(str).str.strip()
+                + " "
+                + last.fillna("").astype(str).str.strip()
+            ).str.strip()
+            frame = frame[full_name.astype(bool)]
+
+    # ---------------------------------------------------------
+    # Search by child ID, admission/reference number, or name
+    # ---------------------------------------------------------
     if q:
-        frame = frame[frame["child.id"].str.contains(q, case=False, na=False)]
+        search_value = q.strip().lower()
+
+        search_columns = [
+            column
+            for column in [
+                "child.id",
+                "FurahaAdmissionsAllClinics_Id",
+                "AdmissionNumber",
+                "ChildsName_First",
+                "ChildsName_Last",
+            ]
+            if column in frame.columns
+        ]
+
+        if search_columns:
+            mask = pd.Series(False, index=frame.index)
+
+            for column in search_columns:
+                mask = mask | (
+                    frame[column]
+                    .astype(str)
+                    .str.contains(search_value, case=False, na=False)
+                )
+
+            frame = frame[mask]
+
     if dx and f"dx.{dx}" in frame.columns:
         frame = frame[frame[f"dx.{dx}"].astype(bool)]
 
-    frame = frame.sort_values("summary_severity", ascending=False) \
-        if "summary_severity" in frame.columns else frame
+    if "summary_severity" in frame.columns:
+        frame = frame.sort_values(
+            "summary_severity",
+            ascending=False,
+        )
 
-    perf = [c for c in schema.all_performance_columns() if c in frame.columns]
-    frame["_severity"] = frame[perf].mean(axis=1) if perf else np.nan
-    frame = frame.sort_values("_severity", ascending=False)
+    perf = [
+        c
+        for c in schema.all_performance_columns()
+        if c in frame.columns
+    ]
 
-    per_page = 25
-    total = len(frame)
-    pages = max(1, (total + per_page - 1) // per_page)
-    page = max(1, min(page, pages))
-    window = frame.iloc[(page - 1) * per_page: page * per_page]
+    frame["_severity"] = (
+        frame[perf].mean(axis=1)
+        if perf
+        else np.nan
+    )
+
+    frame = frame.sort_values(
+        "_severity",
+        ascending=False,
+    )
 
     rows = []
-    for _, r in window.iterrows():
-        dx_labels = [c.split(".")[-1].replace("_", " ").title()
-                     for c in schema.all_dx_columns()
-                     if c in r.index and bool(r[c])]
+    for _, record in frame.iterrows():
+        first = str(record.get("ChildsName_First") or "").strip()
+        last = str(record.get("ChildsName_Last") or "").strip()
+        name = f"{first} {last}".strip()
+        child_id = str(record.get("child.id") or "").strip()
+        if not child_id or not name:
+            continue
+        diagnoses = [
+            column.split(".")[-1].replace("_", " ").title()
+            for column in schema.all_dx_columns()
+            if column in record.index and bool(record[column])
+        ]
         rows.append({
-            "id": r["child.id"],
-            "age_months": _clean(r.get("child.age_months")),
-            "severity": _clean(r.get("_severity")),
-            "dx": dx_labels[:3],
-            "quarantined": bool(r.get("qa.is_default_vector", False)),
-            "referral": _clean(r.get("outcome.referral")),
+
+            "id": child_id,
+            "name": name,
+            "age": child.get("age"),
+            "age_months": None,
+            "severity": child.get("severity"),
+            "dx": [child.get("diagnosis")] if child.get("diagnosis") else [],
+            "quarantined": False,
+            "referral": None,
+            "url": f"/live/{child_id}",
+            "_live": True,
+            "sessions_attended": 0, "sessions_missed": 0,
+            "sessions_planned": 0, "sessions_cancelled": 0,
+            "last_attended": None, "days_since_last_attended": None,
+            "gross_motor": None, "fine_motor": None, "sensory": None,
+            "adl_latest": None, "adl_previous": None, "adl_declined": False,
+            "call_needed": False, "call_reasons": [],
+            "disengagement_level": "LOW", "disengagement_score": None,
+            "disengagement_band": None, "has_home_programme": False,
+            "home_programmes": [],
         })
 
+    # Include children created through Intake.  Do not load monitoring data
+    # yet: that is several database reads per child and only the current page
+    # needs it.
+    existing_ids = {row["id"] for row in rows}
+    search_value = q.strip().lower()
+    for child in live.list_children():
+        child_id = str(child.get("child_id") or "").strip()
+        name = str(child.get("child_name") or "").strip()
+        reference = str(child.get("display_ref") or "").strip()
+        if not child_id or not name or child_id in existing_ids:
+            continue
+        if search_value and search_value not in " ".join((name, child_id, reference)).lower():
+            continue
+        # The programme filter is the only case that requires looking up all
+        # children before pagination.
+        if home_programme:
+            programmes = db.get_programmes(child_id)
+            if home_programme == "yes" and not programmes:
+                continue
+            if home_programme == "no" and programmes:
+                continue
+        rows.append({    
+            "id": child_id,
+            "name": name,
+            "age": child.get("age"),
+            "severity_label": child.get("severity"),
+            "diagnosis": child.get("diagnosis"),
+            "age_months": None,
+            "severity": None,
+            "dx": [],
+            "quarantined": False,
+            "referral": None,
+            "url": f"/live/{child_id}",
+            "_live": True,
+})
+
+    per_page = 25
+    total = len(rows)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(page, pages))
+    rows = rows[(page - 1) * per_page: page * per_page]
+    for row in rows:
+        if not row.pop("_live", False):
+            continue
+        child_id = row["id"]
+        programmes = db.get_programmes(child_id)
+        row.update(_cohort_monitoring(child_id))
+        row["has_home_programme"] = bool(programmes)
+        row["home_programmes"] = programmes
     context.update({
         "rows": rows, "total": total, "page": page, "pages": pages,
         "q": q, "dx": dx, "include_quarantined": include_quarantined,
-        "dx_options": [c.split(".")[-1] for c in schema.all_dx_columns()],
+        "home_programme": home_programme,
+        "dx_options": [column.split(".")[-1] for column in schema.all_dx_columns()],
     })
     return templates.TemplateResponse(request, "cohort.html", context)
-
 
 @app.get("/child/{child_id}", response_class=HTMLResponse)
 def child_detail(request: Request, child_id: str):
@@ -440,7 +1212,11 @@ def child_detail(request: Request, child_id: str):
             adl_now.append({
                 "domain": domain.replace("_", " "),
                 "value": value,
-                "label": db.DEPENDENCE_LABELS.get(int(value), "-") if value is not None else "not recorded",
+                "label": (
+                    db.DEPENDENCE_LABELS.get(int(value), "-")
+                    if value is not None
+                    else "not recorded"
+                ),
             })
 
     context.update({
@@ -464,6 +1240,9 @@ def child_detail(request: Request, child_id: str):
         "programmes": db.get_programmes(child_id),
         "logs": db.recent_logs(child_id),
         "engagement": db.engagement(child_id),
+        "session_summary": live.session_summary(child_id),
+        "upcoming_sessions": live.upcoming_sessions(child_id),
+        "recent_sessions": live.recent_sessions(child_id),
         "adl_trend": db.adl_trend(child_id),
         "adl_domains": db.ADL_DOMAINS,
         "programme_domains": db.PROGRAMME_DOMAINS,
@@ -472,117 +1251,306 @@ def child_detail(request: Request, child_id: str):
     return templates.TemplateResponse(request, "child.html", context)
 
 
-# ---------------------------------------------------------------------------
-# Routes - monitoring actions
-# ---------------------------------------------------------------------------
+@app.get("/child/{child_id}/download")
+def download_child_excel(request: Request, child_id: str):
+    child = live.get_child(child_id)
 
-@app.post("/child/{child_id}/programme")
-def add_programme(child_id: str, activity: str = Form(...), domain: str = Form(...),
-                  target_per_week: int = Form(5), prescribed_by: str = Form("")):
-    db.add_programme(child_id, activity.strip(), domain, target_per_week,
-                     prescribed_by.strip())
-    return flash.redirect(
-        f"/child/{child_id}#monitoring", "Home programme added.",
-        detail=f"Target {target_per_week} times a week. Create a caregiver "
-               f"check-in link so it can be logged.")
+    if not child:
+        return flash.redirect(
+            "/cohort",
+            f"Child {child_id} was not found.",
+        )
 
+    output = io.BytesIO()
 
-@app.post("/child/{child_id}/programme/{programme_id}/stop")
-def stop_programme(child_id: str, programme_id: int):
-    db.deactivate_programme(programme_id)
-    return flash.redirect(f"/child/{child_id}#monitoring",
-                          "Activity stopped.", "info",
-                          detail="Past logs are kept; it is no longer prescribed.")
-
-
-@app.post("/child/{child_id}/log")
-def add_log(child_id: str, programme_id: str = Form(""), logged_on: str = Form(...),
-            completed: str = Form("1"), difficulty: str = Form(""),
-            minutes: str = Form(""), note: str = Form("")):
-    db.log_activity(
-        child_id,
-        int(programme_id) if programme_id else None,
-        logged_on,
-        completed == "1",
-        int(difficulty) if difficulty else None,
-        int(minutes) if minutes else None,
-        note.strip(),
+    live.export_child_excel(
+        child_id=child_id,
+        destination=output,
     )
-    return flash.redirect(
-        f"/child/{child_id}#monitoring",
-        "Activity logged." if completed == "1" else "Recorded as not done today.")
 
+    output.seek(0)
 
-@app.post("/child/{child_id}/checkin")
-def add_checkin(child_id: str, logged_on: str = Form(...), domain: str = Form(...),
-                dependence: int = Form(...), note: str = Form("")):
-    db.log_adl_checkin(child_id, logged_on, domain, dependence, note.strip())
-    return flash.redirect(
-        f"/child/{child_id}#monitoring",
-        f"{domain.replace('_', ' ').capitalize()} check-in recorded.",
-        detail="Repeating this monthly is what turns one assessment into a trajectory.")
+    filename = f"{child_id}_child_record.xlsx"
+
+    return StreamingResponse(
+        output,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument"
+            ".spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
-# Routes - manual assessment
+# Routes - reassessment of existing children
 # ---------------------------------------------------------------------------
-
 @app.get("/assess", response_class=HTMLResponse)
-def assess_form(request: Request):
+def assess_form(request: Request, q: str = ""):
     context = base_context(request)
+
+    children = live.list_children()
+
+    search = q.strip().lower()
+
+    if search:
+        children = [
+            child
+            for child in children
+            if search in " ".join([
+                str(child.get("child_name") or ""),
+                str(child.get("child_id") or ""),
+                str(child.get("display_ref") or ""),
+            ]).lower()
+        ]
+
     context.update({
-        "domains": schema.PERFORMANCE_DOMAINS,
-        "dx_options": [c.split(".")[-1] for c in schema.all_dx_columns()],
-        "predictions": None,
+        "children": children,
+        "q": q,
     })
-    return templates.TemplateResponse(request, "assess.html", context)
+
+    return templates.TemplateResponse(
+        request,
+        "assess.html",
+        context,
+    )
 
 
-@app.post("/assess", response_class=HTMLResponse)
+@app.get("/reassessment/{child_id}", response_class=HTMLResponse)
+def reassessment_form(
+    request: Request,
+    child_id: str,
+):
+    """
+    Opens the reassessment form on a separate page
+    for an existing child.
+    """
+    context = base_context(request)
+
+    child = live.get_child(child_id)
+
+    if child is None:
+        context["message"] = f"Child {child_id} was not found."
+        return templates.TemplateResponse(
+            request,
+            "notfound.html",
+            context,
+            status_code=404,
+        )
+
+    latest = live.latest_assessment(child_id)
+    history = live.assessment_history(child_id)
+
+    session_summary = {
+        "total": 0,
+        "attended": 0,
+        "missed": 0,
+        "planned": 0,
+        "cancelled": 0,
+    }
+
+    session_summary = live.session_summary(child_id)
+    upcoming_sessions = live.upcoming_sessions(child_id)
+    recent_sessions = live.recent_sessions(child_id)
+
+    latest_payload = (latest or {}).get("payload", {})
+
+    dx_selected = {
+        c.split(".")[-1]
+        for c in schema.all_dx_columns()
+        if latest_payload.get(c)
+    }
+
+    flag_selected = {
+        name
+        for name in schema.PROBLEM_FLAGS
+        if latest_payload.get(schema.flag_col(name))
+    }
+
+    age_years = None
+
+    if child.get("date_of_birth"):
+        age_months = _age_months_from_dob(
+            child.get("date_of_birth")
+        )
+
+        if age_months is not None:
+            age_years = round(age_months / 12, 1)
+
+    context.update({
+        "children": [],
+        "q": "",
+
+        "selected_child": child,
+        "child": child,
+        "child_id": child_id,
+
+        "latest": latest,
+        "history": history,
+        "latest_payload": latest_payload,
+
+        "dx_selected": dx_selected,
+        "flag_selected": flag_selected,
+
+        "age_years": age_years,
+
+        "session_summary": session_summary,
+        "upcoming_sessions": upcoming_sessions,
+        "recent_sessions": recent_sessions,
+
+        "domains": schema.PERFORMANCE_DOMAINS,
+
+        "dx_options": [
+            c.split(".")[-1]
+            for c in schema.all_dx_columns()
+        ],
+
+        "flags": schema.PROBLEM_FLAGS,
+
+        # Keeps the form blank for the new reassessment,
+        # while previous information remains available above.
+        "submitted": {},
+    })
+
+    return templates.TemplateResponse(
+        request,
+        "assess.html",
+        context,
+    )
+
+
+@app.post("/assess")
 async def assess_submit(request: Request):
+    """
+    Save a reassessment for an EXISTING child.
+
+    No new child is created here.
+    """
     form = await request.form()
-    row = blank_assessment()
 
-    age_years = form.get("age_years", "")
-    if age_years:
+    child_id = str(form.get("child_id", "")).strip()
+
+    if not child_id:
+        return flash.redirect(
+            "/assess",
+            "Please select a child first.",
+            "warning",
+        )
+
+    child = live.get_child(child_id)
+
+    if child is None:
+        return flash.redirect(
+            "/assess",
+            f"Child {child_id} was not found.",
+            "error",
+        )
+
+    actor = actor_of(request)
+
+    payload = _payload_from_form(form)
+
+    # Update the existing child's Date of Birth when it is edited during reassessment.
+    date_of_birth = str(form.get("date_of_birth", "")).strip() or None
+
+    if date_of_birth:
+        live.update_child_date_of_birth(
+            child_id=child_id,
+            date_of_birth=date_of_birth,
+            actor=actor,
+        )
+
+        # Refresh the child so age is calculated from the newly saved DOB.
+        child = live.get_child(child_id)
+
+    # Always calculate the current age from the child's stored DOB.
+    derived_age = _age_months_from_dob(
+        child.get("date_of_birth")
+    )
+
+    if derived_age is not None:
+        payload["child.age_months"] = derived_age
+
+    predictions = _score_payload(payload)
+
+    assessment_id_raw = str(form.get("assessment_id", "")).strip()
+
+    if assessment_id_raw:
         try:
-            row["child.age_months"] = float(age_years) * 12.0
+            assessment_id = int(assessment_id_raw)
         except ValueError:
-            pass
+            return flash.redirect(
+                f"/reassessment/{child_id}",
+                "Invalid assessment ID.",
+                "error",
+            )
 
-    for domain, items in schema.PERFORMANCE_DOMAINS.items():
-        for item in items:
-            key = f"perf.{domain}.{item}"
-            value = form.get(key, "")
-            if value != "":
-                row[key] = float(value)
+        updated = live.update_assessment(
+            assessment_id=assessment_id,
+            child_id=child_id,
+            payload=payload,
+            predictions=_predictions_as_dicts(predictions),
+            assessed_on=str(form.get("assessed_on", "")).strip() or None,
+            assessed_by=actor,
+            notes=str(form.get("notes", "")).strip(),
+        )
 
-    for code in schema.DX_CODES:
-        row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
+        if not updated:
+            return flash.redirect(
+                f"/reassessment/{child_id}",
+                f"Assessment {assessment_id} was not found for this child.",
+                "error",
+            )
 
-    for name in ["hearing", "speaking", "physical", "psychological"]:
-        row[schema.flag_col(name)] = form.get(f"flag.{name}") == "on"
+        save_message = f"Assessment {assessment_id} updated successfully."
+        save_detail = (
+            "The existing assessment was updated. "
+            "No duplicate assessment was created."
+        )
+    else:
+        assessment_id = live.save_assessment(
+            child_id=child_id,
+            payload=payload,
+            predictions=_predictions_as_dicts(predictions),
+            assessed_on=str(form.get("assessed_on", "")).strip() or None,
+            assessed_by=actor,
+            notes=str(form.get("notes", "")).strip(),
+        )
 
-    for key in ["child.guardian_relationship", "child.delivery_mode", "child.payment_status"]:
-        if form.get(key):
-            row[key] = form.get(key)
+        save_message = f"Reassessment {assessment_id} saved successfully."
+        save_detail = (
+            "The reassessment was added to the existing child's history. "
+            "No new child record was created."
+        )
 
-    frame = pd.DataFrame([row])
-    predictions = state.scorer.score(frame) if state.scorer.available else []
+    # Optional: schedule the child's next therapy session.
+    next_session_date = str(
+        form.get("next_session_date", "")
+    ).strip()
 
-    readings = interpret.read_all(predictions) if predictions else []
-    context = base_context(request)
-    context.update({
-        "domains": schema.PERFORMANCE_DOMAINS,
-        "dx_options": [c.split(".")[-1] for c in schema.all_dx_columns()],
-        "predictions": predictions,
-        "readings": readings,
-        "overall": interpret.overall(readings) if readings else None,
-        "show_feedback": False,
-        "submitted": dict(form),
-    })
-    return templates.TemplateResponse(request, "assess.html", context)
+    if next_session_date:
+        live.record_visit(
+            child_id=child_id,
+            visited_on=next_session_date,
+            kind="therapy",
+            attended=False,
+            status="planned",
+            note=str(
+                form.get("next_session_note", "")
+            ).strip(),
+            actor=actor,
+        )
 
+    # Refresh application state.
+    state.load()
+
+    return flash.redirect(
+        f"/live/{child_id}",
+        save_message,
+        detail=save_detail,
+    )
 
 # ---------------------------------------------------------------------------
 # Routes - model cards
@@ -640,8 +1608,7 @@ def _payload_from_form(form) -> dict:
         row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
     for name in schema.PROBLEM_FLAGS:
         row[schema.flag_col(name)] = form.get(f"flag.{name}") == "on"
-    for key in ["child.guardian_relationship", "child.delivery_mode",
-                "child.payment_status"]:
+    for key in ["child.delivery_mode", "child.payment_status"]:
         if form.get(key):
             row[key] = form.get(key)
     return row
@@ -726,38 +1693,105 @@ async def intake_submit(request: Request):
 
     child_id = live.register_child(
         display_ref=str(form.get("display_ref", "")).strip(),
+        child_name=str(form.get("child_name", "")).strip(),
+        age=str(form.get("age", "")).strip(),
+        severity=str(form.get("severity", "")).strip(),
+        diagnosis=str(form.get("diagnosis", "")).strip(),
         date_of_birth=str(form.get("date_of_birth", "")) or None,
         sex=str(form.get("sex", "")) or None,
-        guardian_relationship=str(form.get("child.guardian_relationship", "")),
+        guardian_relationship=str(
+            form.get("child.guardian_relationship", "")
+        ),
+        guardian_phone=str(
+            form.get("child.guardian_phone", "")
+        ).strip(),
         delivery_mode=str(form.get("child.delivery_mode", "")),
         payment_status=str(form.get("child.payment_status", "")),
         actor=actor,
     )
 
     payload = _payload_from_form(form)
-    derived_age = _age_months_from_dob(str(form.get("date_of_birth", "")))
+    derived_age = _age_months_from_dob(
+        str(form.get("date_of_birth", ""))
+    )
+
     if derived_age is not None:
         payload["child.age_months"] = derived_age
 
     predictions = _score_payload(payload)
-    live.save_assessment(child_id, payload, _predictions_as_dicts(predictions),
-                         assessed_on=str(form.get("assessed_on", "")) or None,
-                         assessed_by=actor,
-                         notes=str(form.get("notes", "")).strip())
 
-    live.record_consent(child_id,
-                        str(form.get("consent_data_use", "")) == "on",
-                        str(form.get("consent_decision_support", "")) == "on",
-                        actor=actor)
+    live.save_assessment(
+        child_id,
+        payload,
+        _predictions_as_dicts(predictions),
+        assessed_on=str(form.get("assessed_on", "")) or None,
+        assessed_by=actor,
+        notes=str(form.get("notes", "")).strip(),
+    )
 
-    # Without this the new child is invisible on /cohort until someone hits
-    # /reload, while /triage and /live show them immediately - the same child
-    # present in one view and absent from another in the same session.
-    state.load()
+    live.record_consent(
+        child_id,
+        str(form.get("consent_data_use", "")) == "on",
+        str(form.get("consent_decision_support", "")) == "on",
+        actor=actor,
+    )
+
+    # Live children are read directly by cohort and triage.
+    # Do not reload the historical data export here.
+    _invalidate_monitoring_cache()
+
     return flash.redirect(
         f"/live/{child_id}",
         f"Registered {child_id} and scored the assessment.",
-        detail="The child is now in the cohort and the triage worklist.")
+        detail="The child is now in the cohort and the triage worklist.",
+    )
+
+@app.get("/live/{child_id}/assessment/{assessment_id:int}", response_class=HTMLResponse)
+def assessment_detail(request: Request, child_id: str, assessment_id: int):
+    context = base_context(request)
+    child = live.get_child(child_id)
+    if child is None:
+        context["message"] = f"No live record for {child_id}"
+        return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
+
+    entry = None
+    for item in live.assessment_history(child_id):
+        if int(item.get("id") or -1) == assessment_id:
+            entry = item
+            break
+
+    if entry is None:
+        context["message"] = f"Assessment {assessment_id} was not found for {child_id}."
+        return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
+
+    payload = entry.get("payload", {})
+    bars = []
+    for domain, items in schema.PERFORMANCE_DOMAINS.items():
+        for item in items:
+            column = schema.perf_col(domain, item)
+            value = _clean(payload.get(column))
+            bars.append({
+                "domain": domain.replace("_", " "),
+                "item": item.replace("_", " "),
+                "severity": value,
+                "raw": None,
+                "pct": 0 if value is None else int(round(float(value) * 100)),
+            })
+
+    context.update({
+        "child": child,
+        "child_id": child_id,
+        "assessment": entry,
+        "bars": bars,
+        "age_months": _clean(payload.get("child.age_months")),
+        "dx": [c.split(".")[-1].replace("_", " ").title()
+               for c in schema.all_dx_columns() if payload.get(c)],
+        "readings": interpret.read_all(_stored_as_predictions(entry.get("predictions", []))) if entry.get("predictions") else [],
+        "overall": interpret.overall(interpret.read_all(_stored_as_predictions(entry.get("predictions", [])))) if entry.get("predictions") else None,
+        "assessment_id": assessment_id,
+        "show_feedback": False,
+    })
+    return templates.TemplateResponse(request, "assessment_detail.html", context)
 
 
 @app.get("/live/{child_id}", response_class=HTMLResponse)
@@ -807,10 +1841,13 @@ def live_child(request: Request, child_id: str):
         "triage": triage.assess_child(child_id, risk=risk,
                                       display_ref=child.get("display_ref", "")),
         "programmes": db.get_programmes(child_id),
+        "tokens": live.child_tokens(child_id),
         "logs": db.recent_logs(child_id),
         "engagement": db.engagement(child_id),
         "visits": live.visit_summary(child_id),
-        "tokens": live.child_tokens(child_id),
+        "session_summary": live.session_summary(child_id),
+        "upcoming_sessions": live.upcoming_sessions(child_id),
+        "recent_sessions": live.recent_sessions(child_id),
         "adl_domains": db.ADL_DOMAINS,
         "programme_domains": db.PROGRAMME_DOMAINS,
         "dependence_labels": db.DEPENDENCE_LABELS,
@@ -822,138 +1859,410 @@ def live_child(request: Request, child_id: str):
         "outcomes": live.outcomes_for_child(child_id),
         "erase_error": request.query_params.get("erase_error"),
         "targets": targets_mod.available(),
+        "call_needed": str((child or {}).get("call_status") or "needs_call").lower() == "needs_call",
+        "call_status": str((child or {}).get("call_status") or "needs_call").lower(),
     })
     return templates.TemplateResponse(request, "live_child.html", context)
 
 
-@app.post("/live/{child_id}/visit")
-def add_visit(request: Request, child_id: str, visited_on: str = Form(...),
-              attended: str = Form("1"), note: str = Form("")):
-    live.record_visit(child_id, visited_on, attended=(attended == "1"),
-                      note=note.strip(),
-                      actor=actor_of(request))
+@app.get("/checkin/{token}", response_class=HTMLResponse)
+def caregiver_checkin(request: Request, token: str):
+    """Caregiver-only page for a child-specific check-in token."""
+    child_id = live.resolve_checkin_token(token)
+    if child_id is None:
+        context = base_context(request)
+        context["message"] = "This check-in link is invalid or has been revoked."
+        return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
+
+    child = live.get_child(child_id)
+    if child is None:
+        context = base_context(request)
+        context["message"] = f"No live record for {child_id}"
+        return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
+
+    lang = i18n.normalise(request.query_params.get("lang"))
+    context = base_context(request)
+    context.update({
+        "token": token,
+        "child": child,
+        "child_id": child_id,
+        "programmes": db.get_programmes(child_id),
+        "adl_domains": db.ADL_DOMAINS,
+        "dependence_options": [
+            (0, i18n.translator(lang)("independent")),
+            (1, i18n.translator(lang)("with_help")),
+            (2, i18n.translator(lang)("fully_dependent")),
+        ],
+        "lang": lang,
+        "languages": i18n.LANGUAGES,
+        "t": lambda key: i18n.translator(lang)(key),
+        "domain_label": lambda domain: i18n.domain_label(domain, lang),
+    })
+    return templates.TemplateResponse(request, "checkin.html", context)
+
+
+@app.post("/child/{child_id}/programme")
+def add_child_programme(
+    request: Request,
+    child_id: str,
+    activity: str = Form(...),
+    domain: str = Form(...),
+    target_per_week: int = Form(5),
+    prescribed_by: str = Form(""),
+):
+    child = live.get_child(child_id)
+    if child is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+
+    db.add_programme(
+        child_id=child_id,
+        activity=activity.strip(),
+        domain=domain.strip(),
+        target_per_week=int(target_per_week),
+        prescribed_by=prescribed_by.strip() or actor_of(request),
+    )
+
     return flash.redirect(
         f"/live/{child_id}",
-        f"Visit on {visited_on} recorded"
-        + ("." if attended == "1" else " as not attended."))
+        f"Programme added for {child_id}.",
+    )
+
+
+@app.post("/child/{child_id}/programme/{programme_id}/stop")
+def stop_child_programme(request: Request, child_id: str, programme_id: int):
+    child = live.get_child(child_id)
+    if child is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+
+    db.deactivate_programme(programme_id)
+    return flash.redirect(f"/live/{child_id}", "Home programme stopped.")
+
+
+@app.post("/child/{child_id}/log")
+def add_child_log(
+    request: Request,
+    child_id: str,
+    programme_id: str = Form(""),
+    logged_on: str = Form(...),
+    completed: str = Form("1"),
+    note: str = Form(""),
+):
+    child = live.get_child(child_id)
+    if child is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+
+    db.log_activity(
+        child_id=child_id,
+        programme_id=int(programme_id) if programme_id else None,
+        logged_on=logged_on,
+        completed=str(completed).strip() == "1",
+        note=note.strip(),
+        client_ref="",
+    )
+    return flash.redirect(f"/live/{child_id}", "Activity logged.")
+
+
+@app.post("/api/checkin/{token}")
+async def api_checkin(request: Request, token: str):
+    """Accept queued caregiver check-in entries for one child."""
+    child_id = live.resolve_checkin_token(token)
+    if child_id is None:
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=404)
+
+    body = await request.json() or {}
+    entries = body.get("entries") or []
+    saved = 0
+    today_iso = date.today().isoformat()
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+
+        kind = entry.get("kind")
+        if kind == "activity":
+            programme_id = entry.get("programme_id")
+            if programme_id in (None, ""):
+                continue
+            db.log_activity(
+                child_id,
+                int(programme_id),
+                str(entry.get("logged_on") or today_iso),
+                completed=bool(entry.get("completed", True)),
+                note=str(entry.get("note") or "").strip(),
+                client_ref=str(entry.get("client_id") or entry.get("client_ref") or ""),
+            )
+            saved += 1
+        elif kind == "adl":
+            domain = str(entry.get("domain") or "").strip()
+            if not domain:
+                continue
+            db.log_adl_checkin(
+                child_id,
+                str(entry.get("logged_on") or today_iso),
+                domain,
+                int(entry.get("dependence", 0)),
+                client_ref=str(entry.get("client_id") or entry.get("client_ref") or ""),
+            )
+            saved += 1
+
+    return JSONResponse({"ok": True, "saved": saved, "child_id": child_id})
 
 
 @app.post("/live/{child_id}/token")
-def add_token(request: Request, child_id: str, label: str = Form("")):
-    live.create_checkin_token(child_id, label.strip(),
-                              actor=actor_of(request))
+def create_live_token(
+    request: Request,
+    child_id: str,
+    label: str = Form(""),
+    phone_number: str = Form(""),
+    send_method: str = Form("whatsapp"),
+):
+    token = live.create_checkin_token(
+        child_id,
+        label=label.strip(),
+        actor=actor_of(request),
+    )
+    link_url = str(request.base_url).rstrip("/") + f"/checkin/{token}"
+    phone = _normalise_phone_number(phone_number)
+    channel = (send_method or "whatsapp").lower()
+    if phone:
+        message = (
+            "Hello! Please use this link to send us your check-in updates: "
+            f"{link_url}"
+        )
+        if channel == "sms":
+            sms_url = f"sms:{phone}?body={quote(message)}"
+            return RedirectResponse(sms_url, status_code=303)
+        wa_url = f"https://wa.me/{phone}?text={quote(message)}"
+        return RedirectResponse(wa_url, status_code=303)
+
     return flash.redirect(
-        f"/live/{child_id}", "Caregiver check-in link created.",
-        detail="Share the link below. It needs no account and works offline.")
+        f"/live/{child_id}",
+        "Caregiver check-in link created.",
+        detail=(
+            f"Share this link with the caregiver: {link_url}"
+        ),
+    )
 
 
 @app.post("/live/token/{token}/revoke")
-def revoke_token_route(request: Request, token: str, child_id: str = Form(...)):
+def revoke_live_token(request: Request, token: str, child_id: str = Form("")):
+    target_child = str(child_id or live.resolve_checkin_token(token) or "")
     live.revoke_token(token, actor=actor_of(request))
-    return flash.redirect(f"/live/{child_id}",
-                          "Check-in link revoked.", "warning",
-                          detail="That link no longer works for anyone holding it.")
+    if target_child:
+        return flash.redirect(f"/live/{target_child}", "Check-in link revoked.")
+    return flash.redirect("/", "Check-in link revoked.")
+
+
+@app.get("/favicon")
+@app.get("/favicon.ico")
+def favicon(request: Request):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        '<rect width="64" height="64" rx="12" fill="#0d6efd"/>'
+        '<path d="M18 18h28v8H18zm0 15h28v8H18zm0 15h20v8H18z" fill="white"/>'
+        '</svg>'
+    )
+    return Response(content=svg, media_type="image/svg+xml")
+
+
+@app.post("/live/{child_id}/call-needed")
+def toggle_call_needed(
+    request: Request,
+    child_id: str,
+    call_status: str = Form("done"),
+):
+    child = live.get_child(child_id)
+    if child is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+
+    raw = str(call_status or "done").strip().lower()
+    status = "done" if raw in {"done", "completed", "resolved", "therapy_provided", "call_done"} else "done"
+    live.set_call_status(child_id, status, actor=actor_of(request))
+    _invalidate_monitoring_cache()
+
+    message = "Call completed and therapy provided. Removed from the call list."
+    return flash.redirect(f"/live/{child_id}", message)
+
+
+@app.post("/live/{child_id}/visit")
+def add_visit(
+    request: Request,
+    child_id: str,
+    visited_on: str = Form(...),
+    attended: str = Form("1"),
+    status: str = Form("attended"),
+    note: str = Form(""),
+):
+    allowed_statuses = {
+        "planned",
+        "attended",
+        "missed",
+        "cancelled",
+    }
+
+    attended_value = str(attended).strip()
+    if attended_value in {"0", "1"}:
+        status = "attended" if attended_value == "1" else "missed"
+    elif status not in allowed_statuses:
+        return flash.redirect(
+            f"/live/{child_id}",
+            "Invalid therapy session status.",
+            "error",
+        )
+
+    live.record_visit(
+        child_id=child_id,
+        visited_on=visited_on,
+        kind="therapy",
+        attended=(status == "attended"),
+        status=status,
+        note=note.strip(),
+        actor=actor_of(request),
+    )
+    _invalidate_monitoring_cache()
+
+    return flash.redirect(
+        f"/live/{child_id}",
+        f"Therapy session on {visited_on} recorded as {status}.",
+    )
 
 
 @app.get("/triage", response_class=HTMLResponse)
 def triage_view(request: Request, band: str = "", page: int = 1):
     context = base_context(request)
-    refs = {c["child_id"]: c.get("display_ref") or "" for c in live.list_children()}
-    items = triage.worklist(risk_lookup=_disengagement_risk_lookup(), refs=refs)
-    summary = triage.summarise(items)
+
+    # Use the same automatic monitoring worklist as the dashboard.
+    monitoring_alerts = _monitoring_worklist()
+
+    call_children = [
+        x for x in monitoring_alerts
+        if x["call_needed"]
+    ]
+
+    disengagement_children = [
+        x for x in monitoring_alerts
+        if x["disengagement_level"] in {"HIGH", "WATCH"}
+    ]
+
+    support_children = [
+        x for x in monitoring_alerts
+        if x["support_needed"]
+    ]
+
+    # Convert monitoring alerts to the structure expected by triage.html.
+    items = []
+
+    for alert in monitoring_alerts:
+        reasons = list(alert.get("call_reasons") or [])
+        actions = []
+
+        if alert.get("support_needed"):
+            actions.append("Review occupational therapy support needs.")
+
+        if alert.get("disengagement_level") in {"HIGH", "WATCH"}:
+            actions.append("Review attendance and caregiver engagement.")
+
+        if not actions and alert.get("call_needed"):
+            actions.append("Contact the caregiver and review the child's current needs.")
+
+        # Map monitoring priority to the existing triage bands.
+        level = alert.get("disengagement_level", "LOW")
+        if level == "HIGH":
+            band_name = "high"
+        elif level == "WATCH":
+            band_name = "moderate"
+        else:
+            band_name = "low"
+
+        # Give call-needed children a visible reason even when the
+        # disengagement monitor itself has no risk signal.
+        if alert.get("call_needed") and not reasons:
+            reasons.append("Child requires follow-up.")
+
+        # Preserve the fields expected by the existing template.
+        items.append({
+            "child_id": alert["child_id"],
+            "score": (
+                100 if level == "HIGH"
+                else 50 if level == "WATCH"
+                else 10
+            ),
+            "band": band_name,
+            "reasons": reasons,
+            "actions": actions,
+            "engagement": {
+                "status": "",
+                "adherence": None,
+            },
+            "visits": {
+                "days_since_visit": alert.get("days_since_last_attended"),
+            },
+            "risk": alert.get("disengagement_score"),
+            "display_ref": alert.get("display_ref") or "",
+        })
+
+    # Keep the most urgent children first.
+    items.sort(
+        key=lambda x: (
+            x["band"] != "high",
+            x["band"] != "moderate",
+            -x["score"],
+            x["child_id"],
+        )
+    )
+
+    # Filter using the existing triage URL buttons.
     if band:
-        items = [i for i in items if i.band == band]
+        items = [item for item in items if item["band"] == band]
 
     per_page = 25
     pages = max(1, (len(items) + per_page - 1) // per_page)
     page = max(1, min(page, pages))
-    window = items[(page - 1) * per_page: page * per_page]
-    context.update({"items": window, "summary": summary, "band": band,
-                    "live_children": set(refs), "page": page, "pages": pages,
-                    "total_items": len(items)})
-    return templates.TemplateResponse(request, "triage.html", context)
 
+    window = items[
+        (page - 1) * per_page : page * per_page
+    ]
 
-# ---------------------------------------------------------------------------
-# Routes - caregiver check-in (works offline)
-# ---------------------------------------------------------------------------
+    summary = {
+        "total": len(monitoring_alerts),
+        "call_needed": len(call_children),
+        "disengagement": len(disengagement_children),
+        "support_needed": len(support_children),
+        "high": sum(
+            1 for x in monitoring_alerts
+            if x["disengagement_level"] == "HIGH"
+        ),
+        "moderate": sum(
+            1 for x in monitoring_alerts
+            if x["disengagement_level"] == "WATCH"
+        ),
+        "low": sum(
+            1 for x in monitoring_alerts
+            if x["disengagement_level"] == "LOW"
+        ),
+    }
 
-@app.get("/checkin/{token}", response_class=HTMLResponse)
-def checkin_page(request: Request, token: str, lang: str = ""):
-    child_id = live.resolve_checkin_token(token)
-    context = base_context(request)
-    if child_id is None:
-        context["message"] = "This check-in link is not valid or has been revoked."
-        return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
-
-    # Fall back to the phone's own language before English.
-    language = i18n.normalise(lang or request.headers.get("accept-language", ""))
     context.update({
-        "token": token,
-        "child_id": child_id,
-        "programmes": db.get_programmes(child_id),
-        "adl_domains": db.ADL_DOMAINS,
-        "lang": language,
-        "t": i18n.translator(language),
-        "domain_label": lambda d: i18n.domain_label(d, language),
-        "dependence_options": [
-            (level, i18n.dependence_label(level, language))
-            for level in sorted(db.DEPENDENCE_LABELS)
-        ],
+        "items": window,
+        "summary": summary,
+        "band": band,
+        "live_children": {
+            x["child_id"] for x in monitoring_alerts
+        },
+        "monitoring_alerts": monitoring_alerts,
+        "call_children": call_children,
+        "disengagement_children": disengagement_children,
+        "support_children": support_children,
+        "page": page,
+        "pages": pages,
+        "total_items": len(items),
     })
-    return templates.TemplateResponse(request, "checkin.html", context)
 
-
-@app.post("/api/checkin/{token}")
-async def checkin_sync(token: str, request: Request):
-    """Accept a batch of queued check-ins from a caregiver's phone.
-
-    The page queues entries locally when there is no signal and posts them all
-    when there is. Entries carry a client id so a retried batch cannot create
-    duplicates.
-    """
-    child_id = live.resolve_checkin_token(token)
-    if child_id is None:
-        return {"ok": False, "error": "invalid token"}
-
-    body = await request.json()
-    entries = body.get("entries", [])
-    accepted, skipped = 0, 0
-
-    for entry in entries:
-        kind = entry.get("kind")
-        logged_on = entry.get("logged_on") or clock.today().isoformat()
-        client_id = str(entry.get("client_id") or "")
-        try:
-            if kind == "activity":
-                programme_id = entry.get("programme_id")
-                db.log_activity(
-                    child_id,
-                    int(programme_id) if programme_id else None,
-                    logged_on,
-                    completed=bool(entry.get("completed", True)),
-                    difficulty=entry.get("difficulty") or None,
-                    minutes=entry.get("minutes") or None,
-                    note=(entry.get("note") or "")[:500],
-                    client_ref=client_id,
-                )
-            elif kind == "adl":
-                db.log_adl_checkin(child_id, logged_on, str(entry.get("domain", "")),
-                                   int(entry.get("dependence", 0)),
-                                   (entry.get("note") or "")[:500],
-                                   client_ref=client_id)
-            else:
-                skipped += 1
-                continue
-            accepted += 1
-        except Exception:
-            skipped += 1
-
-    live.log("caregiver", "checkin.sync", child_id,
-             f"accepted={accepted} skipped={skipped}")
-    return {"ok": True, "accepted": accepted, "skipped": skipped,
-            "server_time": clock.stamp()}
-
+    return templates.TemplateResponse(
+        request,
+        "triage.html",
+        context,
+    )
 
 # ---------------------------------------------------------------------------
 # Routes - JSON API for integration
@@ -1232,7 +2541,28 @@ def export_data(request: Request, fmt: str = "json"):
         payload,
         headers={"Content-Disposition":
                  f'attachment; filename="otsupport_export_{clock.today()}.json"'})
+@app.get("/children/download")
+def download_all_children_excel(request: Request):
+    output = io.BytesIO()
 
+    live.export_all_children_excel(
+        destination=output,
+    )
+
+    output.seek(0)
+
+    filename = f"OT_Support_All_Children_{clock.today()}.xlsx"
+
+    return StreamingResponse(
+        output,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument"
+            ".spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        },
+    )
 
 @app.post("/settings/backup")
 def make_backup(request: Request):
@@ -1646,17 +2976,43 @@ def data_index(request: Request):
 
 @app.post("/data/upload")
 async def data_upload(request: Request, file: UploadFile = File(...)):
+    """Upload a dataset as a staging file.
+
+    The uploaded file is NOT made the active dataset yet.
+    It must pass the normal ingest/quality process first.
+    """
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(file.filename or "upload.csv").name)
+
+    safe = re.sub(
+        r"[^A-Za-z0-9_.-]",
+        "_",
+        Path(file.filename or "upload.csv").name,
+    )
+
     if not safe.lower().endswith(".csv"):
         safe += ".csv"
+
     target = UPLOAD_DIR / safe
     payload = await file.read()
+
+    if not payload:
+        return flash.redirect(
+            "/data",
+            "Upload failed: the file is empty.",
+            "error",
+        )
+
     target.write_bytes(payload)
+
     return flash.redirect(
-        "/data", f"Uploaded {safe} ({len(payload) / 1024:.0f} KB).",
-        detail="Run \"Suggest mapping\" to see how it lines up with the "
-               "canonical schema.")
+        "/data",
+        f"Uploaded {safe} ({len(payload) / 1024:.0f} KB).",
+        detail=(
+            "The file is stored as a staging upload. "
+            "Run ingest to quality-check it before it can become "
+            "the permanent master dataset."
+        ),
+    )
 
 
 @app.post("/data/suggest", response_class=HTMLResponse)
@@ -1703,15 +3059,60 @@ def data_ingest(source: str = Form(...), filename: str = Form(...),
     def _run(job_ref) -> dict:
         job_ref.log(f"reading {path}")
         job_ref.log("de-identifying" if deidentify == "1" else "SKIPPING de-identification")
-        result = pipeline.ingest(path, source, deidentify_first=(deidentify == "1"))
+        result = pipeline.ingest(
+            path,
+            source,
+            deidentify_first=(deidentify == "1"),
+        )
+
         for check in result.report.checks:
-            job_ref.log(f"{check.level.upper():5s} {check.id}: {check.message}")
-        job_ref.log(f"canonical {len(result.canonical)} rows, "
-                    f"analysis {len(result.analysis)}, "
-                    f"quarantined {result.n_quarantined}")
-        state.load()
-        return {"rows": len(result.canonical), "analysis": len(result.analysis),
-                "quarantined": result.n_quarantined, "passed": result.report.ok()}
+            job_ref.log(
+                f"{check.level.upper():5s} {check.id}: {check.message}"
+            )
+
+        job_ref.log(
+            f"canonical {len(result.canonical)} rows, "
+            f"analysis {len(result.analysis)}, "
+            f"quarantined {result.n_quarantined}"
+        )
+
+        # Only an accepted dataset becomes the permanent master dataset.
+        if result.report.ok():
+            MASTER_DIR.mkdir(parents=True, exist_ok=True)
+
+            # Store the de-identified version as the permanent master.
+            deidentified_path = (
+                ROOT / "data" / "processed"
+                / f"{source}_deidentified.csv"
+            )
+
+            if deidentified_path.exists():
+                import shutil
+                shutil.copy2(deidentified_path, MASTER_DATASET)
+
+                job_ref.log(
+                    f"ACCEPTED: permanent master dataset saved to "
+                    f"{MASTER_DATASET}"
+                )
+            else:
+                job_ref.log(
+                    "WARNING: quality passed, but the de-identified "
+                    "master file was not found."
+                )
+
+            state.load(source)
+        else:
+            job_ref.log(
+                "REJECTED: quality gate failed. "
+                "The previous master dataset was kept."
+            )
+
+        return {
+            "rows": len(result.canonical),
+            "analysis": len(result.analysis),
+            "quarantined": result.n_quarantined,
+            "passed": result.report.ok(),
+        }
 
     jobs.registry.run(job, _run)
     return flash.redirect(

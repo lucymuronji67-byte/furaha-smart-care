@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app import db, live
-from app.clock import today
+from app.clock import days_since, today
 
 # Weights are deliberate, legible, and bounded. This is a rules engine, not a
 # second model: there is no outcome data to fit a triage model on yet, and
@@ -57,9 +57,11 @@ def _band(score: int) -> str:
 def assess_child(child_id: str, risk: float | None = None,
                  display_ref: str = "",
                  monitoring_path=db.DB_PATH,
-                 live_path=live.LIVE_DB) -> TriageItem:
-    engagement = db.engagement(child_id, path=monitoring_path)
-    visits = live.visit_summary(child_id, path=live_path)
+                 live_path=live.LIVE_DB,
+                 engagement_data: dict[str, Any] | None = None,
+                 visit_data: dict[str, Any] | None = None) -> TriageItem:
+    engagement = engagement_data if engagement_data is not None else db.engagement(child_id, path=monitoring_path)
+    visits = visit_data if visit_data is not None else live.visit_summary(child_id, path=live_path)
 
     score = 0
     reasons: list[str] = []
@@ -128,16 +130,31 @@ def worklist(risk_lookup: dict[str, float] | None = None,
     risk_lookup = risk_lookup or {}
     refs = refs or {}
 
-    child_ids: set[str] = set()
-    for row in db.cohort_engagement(path=monitoring_path):
-        child_ids.add(row["child_id"])
-    for row in live.list_children(path=live_path):
-        child_ids.add(row["child_id"])
+    engagement_rows = db.cohort_engagement(path=monitoring_path)
+    engagement_by_child = {row["child_id"]: row for row in engagement_rows}
+    snapshots = live.monitoring_snapshot(path=live_path)
+    child_ids = set(engagement_by_child) | set(snapshots)
+
+    def visit_data(child_id: str) -> dict[str, Any]:
+        snapshot = snapshots.get(child_id, {})
+        summary = snapshot.get("summary") or {}
+        last = snapshot.get("last_attended")
+        return {
+            "visits": sum(int(summary.get(key) or 0) for key in ("attended", "missed", "planned", "cancelled")),
+            "attended": int(summary.get("attended") or 0),
+            "last_visit": last,
+            "days_since_visit": days_since(last),
+        }
+
+    no_programme = {"status": "no programme", "days_since_log": None,
+                    "adherence": None}
 
     items = [
         assess_child(child_id, risk=risk_lookup.get(child_id),
                      display_ref=refs.get(child_id, ""),
-                     monitoring_path=monitoring_path, live_path=live_path)
+                     monitoring_path=monitoring_path, live_path=live_path,
+                     engagement_data=engagement_by_child.get(child_id, no_programme),
+                     visit_data=visit_data(child_id))
         for child_id in child_ids
     ]
     items.sort(key=lambda item: (-item.score, item.child_id))
