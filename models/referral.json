@@ -1,0 +1,1582 @@
+{
+  "target": "referral",
+  "kind": "binary",
+  "algorithm": "logistic",
+  "metrics": {
+    "roc_auc": 0.87783715212512,
+    "roc_auc_sd": 0.03183746395214364,
+    "pr_auc": 0.8861826212445423,
+    "pr_auc_sd": 0.0328365588142696,
+    "brier": 0.1358907990982202,
+    "positive_rate": 0.4628975265017668
+  },
+  "baseline": {
+    "pr_auc": 0.4628939605651296,
+    "roc_auc": 0.5
+  },
+  "permutation": {
+    "mean": 0.4915929316760128,
+    "p95": 0.5409012924536793,
+    "n_permutations": 25
+  },
+  "n_rows": 566,
+  "n_features": 60,
+  "feature_names": [
+    "adl.dressing",
+    "adl.feeding",
+    "adl.hygiene",
+    "adl.toileting",
+    "child.age_months",
+    "delay.bilateral_hand_use",
+    "delay.crawling",
+    "delay.eye_hand_coordination",
+    "delay.eye_tracking",
+    "delay.grasp",
+    "delay.head_control",
+    "delay.manipulation",
+    "delay.release",
+    "delay.rolling_over",
+    "delay.sitting",
+    "delay.standing",
+    "delay.trunk_stability",
+    "delay.walking",
+    "dx.adhd",
+    "dx.autism_spectrum",
+    "dx.cerebral_palsy",
+    "dx.developmental_delay",
+    "dx.down_syndrome",
+    "dx.hydrocephalus",
+    "dx.neuromuscular",
+    "dx.other",
+    "dx.speech_language",
+    "dx.spina_bifida",
+    "flag.allergy",
+    "flag.hearing",
+    "flag.physical",
+    "flag.psychological",
+    "flag.skin",
+    "flag.speaking",
+    "perf.fine_motor.bilateral_hand_use",
+    "perf.fine_motor.eye_hand_coordination",
+    "perf.fine_motor.eye_tracking",
+    "perf.fine_motor.grasp",
+    "perf.fine_motor.manipulation",
+    "perf.fine_motor.muscle_tone",
+    "perf.fine_motor.release",
+    "perf.gross_motor.crawling",
+    "perf.gross_motor.head_control",
+    "perf.gross_motor.rolling_over",
+    "perf.gross_motor.sitting",
+    "perf.gross_motor.standing",
+    "perf.gross_motor.trunk_stability",
+    "perf.gross_motor.walking",
+    "perf.sensory.auditory",
+    "perf.sensory.tactile",
+    "perf.sensory.vestibular",
+    "perf.sensory.visual",
+    "summary.delay_index",
+    "summary.fine_motor",
+    "summary.gross_motor",
+    "summary.n_diagnoses",
+    "summary.overall_severity",
+    "summary.sensory",
+    "missingindicator_adl.dressing",
+    "missingindicator_adl.feeding",
+    "missingindicator_adl.hygiene",
+    "missingindicator_adl.toileting",
+    "missingindicator_child.age_months",
+    "missingindicator_delay.bilateral_hand_use",
+    "missingindicator_delay.crawling",
+    "missingindicator_delay.eye_hand_coordination",
+    "missingindicator_delay.eye_tracking",
+    "missingindicator_delay.grasp",
+    "missingindicator_delay.head_control",
+    "missingindicator_delay.manipulation",
+    "missingindicator_delay.release",
+    "missingindicator_delay.rolling_over",
+    "missingindicator_delay.sitting",
+    "missingindicator_delay.standing",
+    "missingindicator_delay.trunk_stability",
+    "missingindicator_delay.walking",
+    "missingindicator_perf.fine_motor.bilateral_hand_use",
+    "missingindicator_perf.fine_motor.eye_hand_coordination",
+    "missingindicator_perf.fine_motor.eye_tracking",
+    "missingindicator_perf.fine_motor.grasp",
+    "missingindicator_perf.fine_motor.manipulation",
+    "missingindicator_perf.fine_motor.muscle_tone",
+    "missingindicator_perf.fine_motor.release",
+    "missingindicator_perf.gross_motor.crawling",
+    "missingindicator_perf.gross_motor.walking",
+    "missingindicator_perf.sensory.auditory",
+    "missingindicator_perf.sensory.tactile",
+    "missingindicator_perf.sensory.vestibular",
+    "missingindicator_perf.sensory.visual",
+    "missingindicator_summary.delay_index",
+    "child.delivery_mode_Cesarean Delivery",
+    "child.delivery_mode_Spontaneous Vaginal Delivery",
+    "child.delivery_mode_infrequent_sklearn",
+    "child.payment_status_Needy",
+    "child.payment_status_Not Paid",
+    "child.payment_status_Paid"
+  ],
+  "numeric": [
+    "adl.dressing",
+    "adl.feeding",
+    "adl.hygiene",
+    "adl.toileting",
+    "child.age_months",
+    "delay.bilateral_hand_use",
+    "delay.crawling",
+    "delay.eye_hand_coordination",
+    "delay.eye_tracking",
+    "delay.grasp",
+    "delay.head_control",
+    "delay.manipulation",
+    "delay.release",
+    "delay.rolling_over",
+    "delay.sitting",
+    "delay.standing",
+    "delay.trunk_stability",
+    "delay.walking",
+    "dx.adhd",
+    "dx.autism_spectrum",
+    "dx.cerebral_palsy",
+    "dx.developmental_delay",
+    "dx.down_syndrome",
+    "dx.hydrocephalus",
+    "dx.neuromuscular",
+    "dx.other",
+    "dx.speech_language",
+    "dx.spina_bifida",
+    "flag.allergy",
+    "flag.hearing",
+    "flag.physical",
+    "flag.psychological",
+    "flag.skin",
+    "flag.speaking",
+    "perf.fine_motor.bilateral_hand_use",
+    "perf.fine_motor.eye_hand_coordination",
+    "perf.fine_motor.eye_tracking",
+    "perf.fine_motor.grasp",
+    "perf.fine_motor.manipulation",
+    "perf.fine_motor.muscle_tone",
+    "perf.fine_motor.release",
+    "perf.gross_motor.crawling",
+    "perf.gross_motor.head_control",
+    "perf.gross_motor.rolling_over",
+    "perf.gross_motor.sitting",
+    "perf.gross_motor.standing",
+    "perf.gross_motor.trunk_stability",
+    "perf.gross_motor.walking",
+    "perf.sensory.auditory",
+    "perf.sensory.tactile",
+    "perf.sensory.vestibular",
+    "perf.sensory.visual",
+    "summary.delay_index",
+    "summary.fine_motor",
+    "summary.gross_motor",
+    "summary.n_diagnoses",
+    "summary.overall_severity",
+    "summary.sensory"
+  ],
+  "categorical": [
+    "child.delivery_mode",
+    "child.payment_status"
+  ],
+  "explanation": [
+    {
+      "feature": "dx.autism_spectrum",
+      "label": "Dx: Autism Spectrum",
+      "weight": -0.29828464495682994,
+      "direction": "decreases"
+    },
+    {
+      "feature": "missingindicator_adl.toileting",
+      "label": "Toileting (not recorded)",
+      "weight": 0.28663498758831557,
+      "direction": "increases"
+    },
+    {
+      "feature": "perf.gross_motor.crawling",
+      "label": "Gross Motor: crawling",
+      "weight": -0.26681103011185225,
+      "direction": "decreases"
+    },
+    {
+      "feature": "missingindicator_adl.dressing",
+      "label": "Dressing (not recorded)",
+      "weight": 0.2546888294469191,
+      "direction": "increases"
+    },
+    {
+      "feature": "missingindicator_adl.hygiene",
+      "label": "Hygiene (not recorded)",
+      "weight": 0.25157735586879015,
+      "direction": "increases"
+    },
+    {
+      "feature": "perf.gross_motor.trunk_stability",
+      "label": "Gross Motor: trunk stability",
+      "weight": -0.24559426360795264,
+      "direction": "decreases"
+    },
+    {
+      "feature": "perf.gross_motor.sitting",
+      "label": "Gross Motor: sitting",
+      "weight": 0.2150702930960965,
+      "direction": "increases"
+    },
+    {
+      "feature": "perf.gross_motor.head_control",
+      "label": "Gross Motor: head control",
+      "weight": -0.1852859269515399,
+      "direction": "decreases"
+    },
+    {
+      "feature": "perf.fine_motor.eye_hand_coordination",
+      "label": "Fine Motor: eye hand coordination",
+      "weight": 0.18062589514618185,
+      "direction": "increases"
+    },
+    {
+      "feature": "missingindicator_adl.feeding",
+      "label": "Feeding (not recorded)",
+      "weight": 0.1787240469542598,
+      "direction": "increases"
+    },
+    {
+      "feature": "missingindicator_perf.fine_motor.eye_tracking",
+      "label": "Eye Tracking (not recorded)",
+      "weight": 0.17828087609964097,
+      "direction": "increases"
+    },
+    {
+      "feature": "summary.n_diagnoses",
+      "label": "Number of diagnoses",
+      "weight": -0.17602441120220283,
+      "direction": "decreases"
+    },
+    {
+      "feature": "flag.speaking",
+      "label": "Flag: Speaking",
+      "weight": 0.17384509686589944,
+      "direction": "increases"
+    },
+    {
+      "feature": "dx.adhd",
+      "label": "Dx: Adhd",
+      "weight": -0.17236038389074695,
+      "direction": "decreases"
+    },
+    {
+      "feature": "perf.fine_motor.eye_tracking",
+      "label": "Fine Motor: eye tracking",
+      "weight": -0.17177935244432427,
+      "direction": "decreases"
+    }
+  ],
+  "calibration": {
+    "predicted": [
+      0.06258114998993072,
+      0.14034578593395175,
+      0.21634725419360468,
+      0.33010734896885346,
+      0.5338219706098086,
+      0.8232394242879741,
+      0.8739621399618144,
+      0.9018991659980037
+    ],
+    "observed": [
+      0.07042253521126761,
+      0.16901408450704225,
+      0.14285714285714285,
+      0.30985915492957744,
+      0.2676056338028169,
+      0.8285714285714286,
+      0.9436619718309859,
+      0.971830985915493
+    ]
+  },
+  "candidates": {
+    "logistic": {
+      "roc_auc": 0.87783715212512,
+      "roc_auc_sd": 0.03183746395214364,
+      "pr_auc": 0.8861826212445423,
+      "pr_auc_sd": 0.0328365588142696,
+      "brier": 0.1358907990982202,
+      "positive_rate": 0.4628975265017668
+    },
+    "gradient_boosting": {
+      "roc_auc": 0.880127051163086,
+      "roc_auc_sd": 0.03356655849431486,
+      "pr_auc": 0.8862234129761365,
+      "pr_auc_sd": 0.0363594133765078,
+      "brier": 0.13086009036613672,
+      "positive_rate": 0.4628975265017668
+    }
+  },
+  "operating_points": {
+    "default": {
+      "threshold": 0.5,
+      "precision": 0.8167,
+      "recall": 0.7824,
+      "f1": 0.7992,
+      "specificity": 0.8487,
+      "balanced_accuracy": 0.8156,
+      "accuracy": 0.818,
+      "npv": 0.819,
+      "tp": 205,
+      "fp": 46,
+      "fn": 57,
+      "tn": 258,
+      "n": 566,
+      "positives": 262
+    },
+    "best_f1": {
+      "threshold": 0.7,
+      "precision": 0.9032,
+      "recall": 0.7481,
+      "f1": 0.8184,
+      "specificity": 0.9309,
+      "balanced_accuracy": 0.8395,
+      "accuracy": 0.8463,
+      "npv": 0.8109,
+      "tp": 196,
+      "fp": 21,
+      "fn": 66,
+      "tn": 283,
+      "n": 566,
+      "positives": 262
+    }
+  },
+  "curves": {
+    "roc": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 0.0,
+        "y": 0.0038
+      },
+      {
+        "x": 0.0,
+        "y": 0.0153
+      },
+      {
+        "x": 0.0,
+        "y": 0.0191
+      },
+      {
+        "x": 0.0033,
+        "y": 0.0191
+      },
+      {
+        "x": 0.0033,
+        "y": 0.0992
+      },
+      {
+        "x": 0.0033,
+        "y": 0.1069
+      },
+      {
+        "x": 0.0033,
+        "y": 0.1107
+      },
+      {
+        "x": 0.0033,
+        "y": 0.126
+      },
+      {
+        "x": 0.0066,
+        "y": 0.126
+      },
+      {
+        "x": 0.0066,
+        "y": 0.1298
+      },
+      {
+        "x": 0.0066,
+        "y": 0.1489
+      },
+      {
+        "x": 0.0066,
+        "y": 0.2443
+      },
+      {
+        "x": 0.0066,
+        "y": 0.2519
+      },
+      {
+        "x": 0.0066,
+        "y": 0.2748
+      },
+      {
+        "x": 0.0099,
+        "y": 0.2748
+      },
+      {
+        "x": 0.0132,
+        "y": 0.2863
+      },
+      {
+        "x": 0.0132,
+        "y": 0.2901
+      },
+      {
+        "x": 0.0164,
+        "y": 0.2901
+      },
+      {
+        "x": 0.0164,
+        "y": 0.3626
+      },
+      {
+        "x": 0.0164,
+        "y": 0.3702
+      },
+      {
+        "x": 0.0164,
+        "y": 0.4313
+      },
+      {
+        "x": 0.0197,
+        "y": 0.4313
+      },
+      {
+        "x": 0.0197,
+        "y": 0.5229
+      },
+      {
+        "x": 0.023,
+        "y": 0.5763
+      },
+      {
+        "x": 0.0263,
+        "y": 0.5763
+      },
+      {
+        "x": 0.0263,
+        "y": 0.6641
+      },
+      {
+        "x": 0.0296,
+        "y": 0.6641
+      },
+      {
+        "x": 0.0296,
+        "y": 0.687
+      },
+      {
+        "x": 0.0296,
+        "y": 0.6947
+      },
+      {
+        "x": 0.0296,
+        "y": 0.7099
+      },
+      {
+        "x": 0.0395,
+        "y": 0.7099
+      },
+      {
+        "x": 0.0559,
+        "y": 0.7252
+      },
+      {
+        "x": 0.0559,
+        "y": 0.7366
+      },
+      {
+        "x": 0.0592,
+        "y": 0.7366
+      },
+      {
+        "x": 0.0592,
+        "y": 0.7405
+      },
+      {
+        "x": 0.0625,
+        "y": 0.7405
+      },
+      {
+        "x": 0.0625,
+        "y": 0.7443
+      },
+      {
+        "x": 0.0691,
+        "y": 0.7443
+      },
+      {
+        "x": 0.0691,
+        "y": 0.7481
+      },
+      {
+        "x": 0.0757,
+        "y": 0.7519
+      },
+      {
+        "x": 0.0789,
+        "y": 0.7519
+      },
+      {
+        "x": 0.0789,
+        "y": 0.7557
+      },
+      {
+        "x": 0.0921,
+        "y": 0.7557
+      },
+      {
+        "x": 0.0921,
+        "y": 0.7595
+      },
+      {
+        "x": 0.0954,
+        "y": 0.7595
+      },
+      {
+        "x": 0.0954,
+        "y": 0.7634
+      },
+      {
+        "x": 0.1184,
+        "y": 0.7634
+      },
+      {
+        "x": 0.1283,
+        "y": 0.7786
+      },
+      {
+        "x": 0.1283,
+        "y": 0.7824
+      },
+      {
+        "x": 0.1579,
+        "y": 0.7824
+      },
+      {
+        "x": 0.1579,
+        "y": 0.7863
+      },
+      {
+        "x": 0.1711,
+        "y": 0.7863
+      },
+      {
+        "x": 0.1711,
+        "y": 0.7901
+      },
+      {
+        "x": 0.1743,
+        "y": 0.7901
+      },
+      {
+        "x": 0.1743,
+        "y": 0.7977
+      },
+      {
+        "x": 0.1776,
+        "y": 0.8053
+      },
+      {
+        "x": 0.2007,
+        "y": 0.8053
+      },
+      {
+        "x": 0.2007,
+        "y": 0.8092
+      },
+      {
+        "x": 0.2204,
+        "y": 0.8092
+      },
+      {
+        "x": 0.2204,
+        "y": 0.813
+      },
+      {
+        "x": 0.2434,
+        "y": 0.813
+      },
+      {
+        "x": 0.2434,
+        "y": 0.8206
+      },
+      {
+        "x": 0.25,
+        "y": 0.8206
+      },
+      {
+        "x": 0.2599,
+        "y": 0.8282
+      },
+      {
+        "x": 0.2599,
+        "y": 0.8321
+      },
+      {
+        "x": 0.2632,
+        "y": 0.8321
+      },
+      {
+        "x": 0.2632,
+        "y": 0.8359
+      },
+      {
+        "x": 0.273,
+        "y": 0.8359
+      },
+      {
+        "x": 0.273,
+        "y": 0.8397
+      },
+      {
+        "x": 0.2928,
+        "y": 0.8397
+      },
+      {
+        "x": 0.2928,
+        "y": 0.8588
+      },
+      {
+        "x": 0.2961,
+        "y": 0.8664
+      },
+      {
+        "x": 0.2993,
+        "y": 0.8664
+      },
+      {
+        "x": 0.2993,
+        "y": 0.8702
+      },
+      {
+        "x": 0.3191,
+        "y": 0.8702
+      },
+      {
+        "x": 0.3191,
+        "y": 0.874
+      },
+      {
+        "x": 0.3322,
+        "y": 0.874
+      },
+      {
+        "x": 0.3322,
+        "y": 0.8855
+      },
+      {
+        "x": 0.3684,
+        "y": 0.8855
+      },
+      {
+        "x": 0.3914,
+        "y": 0.8931
+      },
+      {
+        "x": 0.3914,
+        "y": 0.9008
+      },
+      {
+        "x": 0.4243,
+        "y": 0.9008
+      },
+      {
+        "x": 0.4243,
+        "y": 0.9046
+      },
+      {
+        "x": 0.4408,
+        "y": 0.9046
+      },
+      {
+        "x": 0.4408,
+        "y": 0.9084
+      },
+      {
+        "x": 0.4605,
+        "y": 0.9084
+      },
+      {
+        "x": 0.4605,
+        "y": 0.9122
+      },
+      {
+        "x": 0.5,
+        "y": 0.9198
+      },
+      {
+        "x": 0.5164,
+        "y": 0.9198
+      },
+      {
+        "x": 0.5164,
+        "y": 0.9237
+      },
+      {
+        "x": 0.5428,
+        "y": 0.9237
+      },
+      {
+        "x": 0.5428,
+        "y": 0.9275
+      },
+      {
+        "x": 0.5658,
+        "y": 0.9275
+      },
+      {
+        "x": 0.5658,
+        "y": 0.9313
+      },
+      {
+        "x": 0.5789,
+        "y": 0.9313
+      },
+      {
+        "x": 0.5888,
+        "y": 0.9351
+      },
+      {
+        "x": 0.5888,
+        "y": 0.9389
+      },
+      {
+        "x": 0.6382,
+        "y": 0.9389
+      },
+      {
+        "x": 0.6382,
+        "y": 0.9427
+      },
+      {
+        "x": 0.6546,
+        "y": 0.9427
+      },
+      {
+        "x": 0.6546,
+        "y": 0.9466
+      },
+      {
+        "x": 0.6612,
+        "y": 0.9466
+      },
+      {
+        "x": 0.6612,
+        "y": 0.9504
+      },
+      {
+        "x": 0.6875,
+        "y": 0.9542
+      },
+      {
+        "x": 0.6941,
+        "y": 0.9542
+      },
+      {
+        "x": 0.6941,
+        "y": 0.958
+      },
+      {
+        "x": 0.727,
+        "y": 0.958
+      },
+      {
+        "x": 0.727,
+        "y": 0.9656
+      },
+      {
+        "x": 0.7467,
+        "y": 0.9656
+      },
+      {
+        "x": 0.7467,
+        "y": 0.9695
+      },
+      {
+        "x": 0.7566,
+        "y": 0.9695
+      },
+      {
+        "x": 0.7763,
+        "y": 0.9733
+      },
+      {
+        "x": 0.7763,
+        "y": 0.9809
+      },
+      {
+        "x": 0.8553,
+        "y": 0.9809
+      },
+      {
+        "x": 0.8553,
+        "y": 0.9924
+      },
+      {
+        "x": 0.9408,
+        "y": 0.9924
+      },
+      {
+        "x": 0.9408,
+        "y": 0.9962
+      },
+      {
+        "x": 0.9803,
+        "y": 0.9962
+      },
+      {
+        "x": 0.9803,
+        "y": 1.0
+      },
+      {
+        "x": 1.0,
+        "y": 1.0
+      }
+    ],
+    "pr": [
+      {
+        "x": 1.0,
+        "y": 0.4629
+      },
+      {
+        "x": 1.0,
+        "y": 0.4662
+      },
+      {
+        "x": 0.9962,
+        "y": 0.4686
+      },
+      {
+        "x": 0.9962,
+        "y": 0.472
+      },
+      {
+        "x": 0.9962,
+        "y": 0.4763
+      },
+      {
+        "x": 0.9924,
+        "y": 0.4788
+      },
+      {
+        "x": 0.9924,
+        "y": 0.4824
+      },
+      {
+        "x": 0.9924,
+        "y": 0.4869
+      },
+      {
+        "x": 0.9924,
+        "y": 0.4915
+      },
+      {
+        "x": 0.9924,
+        "y": 0.4952
+      },
+      {
+        "x": 0.9924,
+        "y": 0.5
+      },
+      {
+        "x": 0.9809,
+        "y": 0.4981
+      },
+      {
+        "x": 0.9809,
+        "y": 0.5029
+      },
+      {
+        "x": 0.9809,
+        "y": 0.5079
+      },
+      {
+        "x": 0.9809,
+        "y": 0.512
+      },
+      {
+        "x": 0.9809,
+        "y": 0.5171
+      },
+      {
+        "x": 0.9771,
+        "y": 0.5203
+      },
+      {
+        "x": 0.9733,
+        "y": 0.5225
+      },
+      {
+        "x": 0.9695,
+        "y": 0.5259
+      },
+      {
+        "x": 0.9656,
+        "y": 0.5282
+      },
+      {
+        "x": 0.9656,
+        "y": 0.5338
+      },
+      {
+        "x": 0.958,
+        "y": 0.5352
+      },
+      {
+        "x": 0.958,
+        "y": 0.5398
+      },
+      {
+        "x": 0.9542,
+        "y": 0.5435
+      },
+      {
+        "x": 0.9504,
+        "y": 0.5473
+      },
+      {
+        "x": 0.9504,
+        "y": 0.5521
+      },
+      {
+        "x": 0.9427,
+        "y": 0.5538
+      },
+      {
+        "x": 0.9427,
+        "y": 0.5588
+      },
+      {
+        "x": 0.9389,
+        "y": 0.5629
+      },
+      {
+        "x": 0.9389,
+        "y": 0.5694
+      },
+      {
+        "x": 0.9389,
+        "y": 0.5748
+      },
+      {
+        "x": 0.9351,
+        "y": 0.5792
+      },
+      {
+        "x": 0.9313,
+        "y": 0.5837
+      },
+      {
+        "x": 0.9275,
+        "y": 0.587
+      },
+      {
+        "x": 0.9275,
+        "y": 0.5941
+      },
+      {
+        "x": 0.9237,
+        "y": 0.5975
+      },
+      {
+        "x": 0.9237,
+        "y": 0.605
+      },
+      {
+        "x": 0.9198,
+        "y": 0.6101
+      },
+      {
+        "x": 0.9122,
+        "y": 0.6113
+      },
+      {
+        "x": 0.9122,
+        "y": 0.6192
+      },
+      {
+        "x": 0.9122,
+        "y": 0.6273
+      },
+      {
+        "x": 0.9084,
+        "y": 0.6313
+      },
+      {
+        "x": 0.9084,
+        "y": 0.6398
+      },
+      {
+        "x": 0.9046,
+        "y": 0.644
+      },
+      {
+        "x": 0.9008,
+        "y": 0.6501
+      },
+      {
+        "x": 0.9008,
+        "y": 0.6592
+      },
+      {
+        "x": 0.8969,
+        "y": 0.6638
+      },
+      {
+        "x": 0.8931,
+        "y": 0.6705
+      },
+      {
+        "x": 0.8855,
+        "y": 0.6744
+      },
+      {
+        "x": 0.8855,
+        "y": 0.6824
+      },
+      {
+        "x": 0.8855,
+        "y": 0.6925
+      },
+      {
+        "x": 0.8779,
+        "y": 0.6949
+      },
+      {
+        "x": 0.874,
+        "y": 0.7025
+      },
+      {
+        "x": 0.8702,
+        "y": 0.7103
+      },
+      {
+        "x": 0.8664,
+        "y": 0.7161
+      },
+      {
+        "x": 0.8511,
+        "y": 0.7147
+      },
+      {
+        "x": 0.8397,
+        "y": 0.7166
+      },
+      {
+        "x": 0.8397,
+        "y": 0.7261
+      },
+      {
+        "x": 0.8321,
+        "y": 0.7315
+      },
+      {
+        "x": 0.8282,
+        "y": 0.7381
+      },
+      {
+        "x": 0.8206,
+        "y": 0.7439
+      },
+      {
+        "x": 0.813,
+        "y": 0.75
+      },
+      {
+        "x": 0.813,
+        "y": 0.7607
+      },
+      {
+        "x": 0.8092,
+        "y": 0.7709
+      },
+      {
+        "x": 0.8053,
+        "y": 0.7815
+      },
+      {
+        "x": 0.8053,
+        "y": 0.7932
+      },
+      {
+        "x": 0.7939,
+        "y": 0.7969
+      },
+      {
+        "x": 0.7863,
+        "y": 0.8016
+      },
+      {
+        "x": 0.7824,
+        "y": 0.8135
+      },
+      {
+        "x": 0.7824,
+        "y": 0.83
+      },
+      {
+        "x": 0.7786,
+        "y": 0.8395
+      },
+      {
+        "x": 0.771,
+        "y": 0.8487
+      },
+      {
+        "x": 0.7634,
+        "y": 0.8584
+      },
+      {
+        "x": 0.7634,
+        "y": 0.8734
+      },
+      {
+        "x": 0.7557,
+        "y": 0.8839
+      },
+      {
+        "x": 0.7519,
+        "y": 0.8955
+      },
+      {
+        "x": 0.7443,
+        "y": 0.907
+      },
+      {
+        "x": 0.7366,
+        "y": 0.919
+      },
+      {
+        "x": 0.7252,
+        "y": 0.9223
+      },
+      {
+        "x": 0.7214,
+        "y": 0.9403
+      },
+      {
+        "x": 0.7099,
+        "y": 0.949
+      },
+      {
+        "x": 0.6985,
+        "y": 0.9531
+      },
+      {
+        "x": 0.6756,
+        "y": 0.9516
+      },
+      {
+        "x": 0.6641,
+        "y": 0.956
+      },
+      {
+        "x": 0.645,
+        "y": 0.9548
+      },
+      {
+        "x": 0.626,
+        "y": 0.9535
+      },
+      {
+        "x": 0.6107,
+        "y": 0.9524
+      },
+      {
+        "x": 0.5916,
+        "y": 0.9509
+      },
+      {
+        "x": 0.5763,
+        "y": 0.9557
+      },
+      {
+        "x": 0.5611,
+        "y": 0.9545
+      },
+      {
+        "x": 0.542,
+        "y": 0.953
+      },
+      {
+        "x": 0.5267,
+        "y": 0.9517
+      },
+      {
+        "x": 0.5115,
+        "y": 0.9571
+      },
+      {
+        "x": 0.4924,
+        "y": 0.9556
+      },
+      {
+        "x": 0.4771,
+        "y": 0.9542
+      },
+      {
+        "x": 0.458,
+        "y": 0.9524
+      },
+      {
+        "x": 0.4389,
+        "y": 0.9504
+      },
+      {
+        "x": 0.4275,
+        "y": 0.9573
+      },
+      {
+        "x": 0.4084,
+        "y": 0.9554
+      },
+      {
+        "x": 0.3931,
+        "y": 0.9537
+      },
+      {
+        "x": 0.374,
+        "y": 0.9515
+      },
+      {
+        "x": 0.3511,
+        "y": 0.9485
+      },
+      {
+        "x": 0.3359,
+        "y": 0.9462
+      },
+      {
+        "x": 0.3168,
+        "y": 0.9432
+      },
+      {
+        "x": 0.2977,
+        "y": 0.9398
+      },
+      {
+        "x": 0.2863,
+        "y": 0.9494
+      },
+      {
+        "x": 0.2748,
+        "y": 0.973
+      },
+      {
+        "x": 0.2595,
+        "y": 0.9714
+      },
+      {
+        "x": 0.2366,
+        "y": 0.9688
+      },
+      {
+        "x": 0.2176,
+        "y": 0.9661
+      },
+      {
+        "x": 0.2023,
+        "y": 0.9636
+      },
+      {
+        "x": 0.1832,
+        "y": 0.96
+      },
+      {
+        "x": 0.1641,
+        "y": 0.9556
+      },
+      {
+        "x": 0.1489,
+        "y": 0.9512
+      },
+      {
+        "x": 0.1107,
+        "y": 0.9667
+      },
+      {
+        "x": 0.0916,
+        "y": 0.96
+      },
+      {
+        "x": 0.0725,
+        "y": 0.95
+      },
+      {
+        "x": 0.0534,
+        "y": 0.9333
+      },
+      {
+        "x": 0.0382,
+        "y": 0.9091
+      },
+      {
+        "x": 0.0191,
+        "y": 0.8333
+      },
+      {
+        "x": 0.0,
+        "y": 1.0
+      }
+    ],
+    "sweep": [
+      {
+        "threshold": 0.05,
+        "precision": 0.4771,
+        "recall": 0.9924,
+        "f1": 0.6444,
+        "specificity": 0.0625,
+        "accuracy": 0.4929,
+        "balanced_accuracy": 0.5274,
+        "tp": 260,
+        "fp": 285,
+        "fn": 2,
+        "tn": 19
+      },
+      {
+        "threshold": 0.1,
+        "precision": 0.515,
+        "recall": 0.9809,
+        "f1": 0.6754,
+        "specificity": 0.2039,
+        "accuracy": 0.5636,
+        "balanced_accuracy": 0.5924,
+        "tp": 257,
+        "fp": 242,
+        "fn": 5,
+        "tn": 62
+      },
+      {
+        "threshold": 0.15,
+        "precision": 0.5533,
+        "recall": 0.9504,
+        "f1": 0.6994,
+        "specificity": 0.3388,
+        "accuracy": 0.6219,
+        "balanced_accuracy": 0.6446,
+        "tp": 249,
+        "fp": 201,
+        "fn": 13,
+        "tn": 103
+      },
+      {
+        "threshold": 0.2,
+        "precision": 0.6005,
+        "recall": 0.9237,
+        "f1": 0.7278,
+        "specificity": 0.4704,
+        "accuracy": 0.6802,
+        "balanced_accuracy": 0.697,
+        "tp": 242,
+        "fp": 161,
+        "fn": 20,
+        "tn": 143
+      },
+      {
+        "threshold": 0.25,
+        "precision": 0.6519,
+        "recall": 0.9008,
+        "f1": 0.7564,
+        "specificity": 0.5855,
+        "accuracy": 0.7314,
+        "balanced_accuracy": 0.7431,
+        "tp": 236,
+        "fp": 126,
+        "fn": 26,
+        "tn": 178
+      },
+      {
+        "threshold": 0.3,
+        "precision": 0.6905,
+        "recall": 0.8855,
+        "f1": 0.7759,
+        "specificity": 0.6579,
+        "accuracy": 0.7633,
+        "balanced_accuracy": 0.7717,
+        "tp": 232,
+        "fp": 104,
+        "fn": 30,
+        "tn": 200
+      },
+      {
+        "threshold": 0.35,
+        "precision": 0.7213,
+        "recall": 0.8397,
+        "f1": 0.776,
+        "specificity": 0.7204,
+        "accuracy": 0.7756,
+        "balanced_accuracy": 0.78,
+        "tp": 220,
+        "fp": 85,
+        "fn": 42,
+        "tn": 219
+      },
+      {
+        "threshold": 0.4,
+        "precision": 0.75,
+        "recall": 0.813,
+        "f1": 0.7802,
+        "specificity": 0.7664,
+        "accuracy": 0.788,
+        "balanced_accuracy": 0.7897,
+        "tp": 213,
+        "fp": 71,
+        "fn": 49,
+        "tn": 233
+      },
+      {
+        "threshold": 0.45,
+        "precision": 0.7903,
+        "recall": 0.8053,
+        "f1": 0.7977,
+        "specificity": 0.8158,
+        "accuracy": 0.811,
+        "balanced_accuracy": 0.8106,
+        "tp": 211,
+        "fp": 56,
+        "fn": 51,
+        "tn": 248
+      },
+      {
+        "threshold": 0.5,
+        "precision": 0.8167,
+        "recall": 0.7824,
+        "f1": 0.7992,
+        "specificity": 0.8487,
+        "accuracy": 0.818,
+        "balanced_accuracy": 0.8156,
+        "tp": 205,
+        "fp": 46,
+        "fn": 57,
+        "tn": 258
+      },
+      {
+        "threshold": 0.55,
+        "precision": 0.85,
+        "recall": 0.7786,
+        "f1": 0.8127,
+        "specificity": 0.8816,
+        "accuracy": 0.8339,
+        "balanced_accuracy": 0.8301,
+        "tp": 204,
+        "fp": 36,
+        "fn": 58,
+        "tn": 268
+      },
+      {
+        "threshold": 0.6,
+        "precision": 0.8734,
+        "recall": 0.7634,
+        "f1": 0.8147,
+        "specificity": 0.9046,
+        "accuracy": 0.8392,
+        "balanced_accuracy": 0.834,
+        "tp": 200,
+        "fp": 29,
+        "fn": 62,
+        "tn": 275
+      },
+      {
+        "threshold": 0.65,
+        "precision": 0.88,
+        "recall": 0.7557,
+        "f1": 0.8131,
+        "specificity": 0.9112,
+        "accuracy": 0.8392,
+        "balanced_accuracy": 0.8335,
+        "tp": 198,
+        "fp": 27,
+        "fn": 64,
+        "tn": 277
+      },
+      {
+        "threshold": 0.7,
+        "precision": 0.9032,
+        "recall": 0.7481,
+        "f1": 0.8184,
+        "specificity": 0.9309,
+        "accuracy": 0.8463,
+        "balanced_accuracy": 0.8395,
+        "tp": 196,
+        "fp": 21,
+        "fn": 66,
+        "tn": 283
+      },
+      {
+        "threshold": 0.75,
+        "precision": 0.9183,
+        "recall": 0.729,
+        "f1": 0.8128,
+        "specificity": 0.9441,
+        "accuracy": 0.8445,
+        "balanced_accuracy": 0.8365,
+        "tp": 191,
+        "fp": 17,
+        "fn": 71,
+        "tn": 287
+      },
+      {
+        "threshold": 0.8,
+        "precision": 0.9534,
+        "recall": 0.7023,
+        "f1": 0.8088,
+        "specificity": 0.9704,
+        "accuracy": 0.8463,
+        "balanced_accuracy": 0.8363,
+        "tp": 184,
+        "fp": 9,
+        "fn": 78,
+        "tn": 295
+      },
+      {
+        "threshold": 0.85,
+        "precision": 0.9497,
+        "recall": 0.5763,
+        "f1": 0.7173,
+        "specificity": 0.9737,
+        "accuracy": 0.7898,
+        "balanced_accuracy": 0.775,
+        "tp": 151,
+        "fp": 8,
+        "fn": 111,
+        "tn": 296
+      },
+      {
+        "threshold": 0.9,
+        "precision": 0.9706,
+        "recall": 0.126,
+        "f1": 0.223,
+        "specificity": 0.9967,
+        "accuracy": 0.5936,
+        "balanced_accuracy": 0.5613,
+        "tp": 33,
+        "fp": 1,
+        "fn": 229,
+        "tn": 303
+      },
+      {
+        "threshold": 0.95,
+        "precision": 1.0,
+        "recall": 0.0191,
+        "f1": 0.0375,
+        "specificity": 1.0,
+        "accuracy": 0.5459,
+        "balanced_accuracy": 0.5095,
+        "tp": 5,
+        "fp": 0,
+        "fn": 257,
+        "tn": 304
+      }
+    ],
+    "best_f1_threshold": 0.7,
+    "prevalence": 0.4629
+  },
+  "trained_on": "2026-09-22T00:10:57",
+  "notes": [
+    "Linear model retained: gradient boosting scored 0.886 vs 0.886, inside one CV standard deviation (0.033).",
+    "Quarantine contrast - clean_pr_auc=0.8877, clean_roc_auc=0.882, clean_n=566, with_stubs_pr_auc=0.9604, with_stubs_roc_auc=0.9317, with_stubs_n=909"
+  ]
+}

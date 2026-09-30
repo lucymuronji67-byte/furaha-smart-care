@@ -56,3 +56,14 @@ data/live_before_phone_migration.sqlite3
 
 # Local static/development assets
 app/static/images/
+
+data/master/
+
+# ML models required by the deployed application
+!models/
+!models/*.joblib
+!models/*.json
+
+# Include the application background image
+!app/static/images/
+!app/static/images/ot-background.png
