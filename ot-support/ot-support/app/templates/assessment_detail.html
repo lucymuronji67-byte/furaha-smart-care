@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Assessment record - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <h1 class="mono">{{ child_id }}</h1>
+    <p class="lede" style="margin-bottom:0">
+      Reassessment record
+    </p>
+  </div>
+  <a href="/live/{{ child_id }}" class="small">&larr; Back to child</a>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Reassessment record</h2>
+  <div class="grid cols-3">
+    <div>
+      <div class="small muted">Assessment date</div>
+      <strong>{{ assessment.assessed_on }}</strong>
+    </div>
+    <div>
+      <div class="small muted">Recorded by</div>
+      <strong>{{ assessment.assessed_by or '—' }}</strong>
+    </div>
+    <div>
+      <div class="small muted">Assessment ID</div>
+      <strong class="mono">{{ assessment.id }}</strong>
+    </div>
+  </div>
+
+  {% if assessment.notes %}
+  <div class="divider"></div>
+  <div>
+    <div class="small muted">Notes</div>
+    <p>{{ assessment.notes }}</p>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Occupational performance</h2>
+  {% if bars %}
+    {% set ns = namespace(current='') %}
+    {% for b in bars %}
+      {% if b.domain != ns.current %}
+        {% set ns.current = b.domain %}
+        <div class="domain-head">{{ b.domain }}</div>
+      {% endif %}
+      <div class="bar-row">
+        <div class="name">{{ b.item }}</div>
+        <div class="bar">
+          <i class="{% if b.pct >= 70 %}high{% elif b.pct >= 35 %}moderate{% endif %}"
+             style="width: {{ b.pct }}%"></i>
+        </div>
+        <div class="raw">{% if b.severity is none %}&mdash;{% else %}{{ b.pct }}{% endif %}</div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty">No performance values stored for this assessment.</div>
+  {% endif %}
+</div>
+
+{% if readings %}
+<div class="card" style="margin-top:16px">
+  <h2>Model output at reassessment</h2>
+  {% include "_results.html" %}
+</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% block title %}{{ t('title') }}{% endblock %}
+{% block content %}
+
+<div class="checkin-shell">
+  <div class="row-between">
+    <h1>{{ t('title') }}</h1>
+    <div class="pill-list">
+      {% for code, name in languages.items() %}
+        {% if code == lang %}
+          <span class="badge accent">{{ name }}</span>
+        {% else %}
+          <a class="badge neutral" href="/checkin/{{ token }}?lang={{ code }}">{{ name }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  <p class="lede">{{ t('intro') }}</p>
+
+  <div class="toast-region" role="status" aria-live="assertive" aria-atomic="true">
+    <div id="net-status" class="toast toast-success" hidden>
+      <span class="toast-icon" aria-hidden="true">✓</span>
+      <div class="toast-body"><div class="toast-message"></div></div>
+    </div>
+  </div>
+
+  {% if programmes %}
+  <div class="card">
+    <h3>{{ t('activities') }}</h3>
+{% for p in programmes %}
+<div class="checkin-row" data-programme-row="{{ p.id }}">
+  <div style="width:100%">
+    <div class="checkin-activity">{{ p.activity }}</div>
+    <div class="small muted">
+      {{ p.target_per_week }} {{ t('times_a_week') }}
+    </div>
+
+    <div class="pill-list" style="margin-top:10px">
+      <button type="button"
+              class="btn small"
+              data-log="done"
+              data-programme="{{ p.id }}">
+        ✓ Completed
+      </button>
+
+      <button type="button"
+              class="ghost small"
+              data-log="missed"
+              data-programme="{{ p.id }}">
+        Not completed
+      </button>
+    </div>
+
+    <div class="field" style="margin-top:10px">
+      <label for="response-{{ p.id }}">
+        Caregiver response
+      </label>
+      <textarea
+        id="response-{{ p.id }}"
+        data-response="{{ p.id }}"
+        rows="2"
+        placeholder="Tell the therapist how the activity went..."
+      ></textarea>
+    </div>
+
+    <button type="button"
+            class="small"
+            data-save-activity="{{ p.id }}"
+            style="margin-top:6px">
+      Save response
+    </button>
+  </div>
+</div>
+{% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty">{{ t('no_activities') }}</div>
+  {% endif %}
+
+<div class="card">
+  <h3>{{ t('how_is_child') }}</h3>
+  <p class="small muted" style="margin-top:-4px">
+    {{ t('only_when_changed') }}
+  </p>
+
+  {% for domain in adl_domains %}
+  <div class="checkin-row" style="display:block; width:100%;">
+
+    <div class="checkin-activity"
+         style="font-weight:700; margin-bottom:10px;">
+      {{ domain_label(domain) }}
+    </div>
+
+    <div class="pill-list" style="margin-top:8px; display:flex; flex-wrap:wrap; gap:8px;">
+      {% for value, label in dependence_options %}
+     <button
+  type="button"
+  class="adl-option"
+  data-adl="{{ domain }}"
+  data-level="{{ value }}"
+  style="
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    background:#ffffff !important;
+    color:#15803d !important;
+    font-weight:700 !important;
+    border:2px solid #15803d !important;
+    padding:8px 14px;
+    border-radius:6px;
+    min-width:150px;
+    white-space:nowrap;
+    opacity:1 !important;
+    visibility:visible !important;
+  "
+>
+  {{ label }}
+</button>
+      {% endfor %}
+    </div>
+
+  </div>
+  {% endfor %}
+</div>
+  <div id="offline-banner" class="notice warn" hidden>
+    <strong>{{ t('offline_title') }}</strong>{{ t('offline_body') }}
+  </div>
+
+  <div class="card">
+    <div class="row-between">
+      <div>
+        <strong id="queue-count">0</strong>
+        <span class="small muted">{{ t('waiting_to_send') }}</span>
+      </div>
+      <button type="button" id="sync-now">{{ t('send_now') }}</button>
+    </div>
+    <div id="queue-list" class="small muted" style="margin-top:10px"></div>
+  </div>
+
+  <p class="small muted">{{ t('privacy') }}</p>
+</div>
+
+<script>
+(function () {
+  var TOKEN = {{ token | tojson }};
+  var KEY = 'otcheckin:' + TOKEN;
+  var MSG = {
+    saved: {{ t('saved_locally') | tojson }},
+    sent: {{ t('sent') | tojson }},
+    noSignal: {{ t('no_signal') | tojson }},
+    allSent: {{ t('all_sent') | tojson }},
+    queued: {{ t('queued') | tojson }}
+  };
+
+  function readQueue() {
+    try { return JSON.parse(localStorage.getItem(KEY) || '[]'); }
+    catch (e) { return []; }
+  }
+  function writeQueue(items) {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {}
+    render();
+  }
+  function today() { return new Date().toISOString().slice(0, 10); }
+  function uid() {
+    return TOKEN.slice(0, 6) + '-' + Date.now() + '-' +
+           Math.random().toString(36).slice(2, 8);
+  }
+
+  function enqueue(entry) {
+    entry.client_id = uid();
+    entry.logged_on = today();
+    var q = readQueue();
+    q.push(entry);
+    writeQueue(q);
+    flash(MSG.saved);
+    sync();
+  }
+
+  var flashTimer = null;
+  function flash(message, level) {
+    var box = document.getElementById('net-status');
+    box.className = 'toast toast-' + (level || 'success');
+    box.querySelector('.toast-icon').textContent = level === 'warning' ? '!' : '\u2713';
+    box.querySelector('.toast-message').textContent = message;
+    box.hidden = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () { box.hidden = true; }, 2600);
+  }
+
+  // The tapped button confirms itself for a moment. On a slow phone the toast
+  // alone is not enough - the caregiver is looking at their thumb, not the top
+  // of the screen.
+  function markTapped(button) {
+    if (button.dataset.tapped) { return; }
+    button.dataset.tapped = '1';
+    var original = button.textContent;
+    button.classList.add('tapped');
+    button.textContent = '\u2713';
+    setTimeout(function () {
+      button.classList.remove('tapped');
+      button.textContent = original;
+      delete button.dataset.tapped;
+    }, 1100);
+  }
+
+  function render() {
+    var q = readQueue();
+    document.getElementById('queue-count').textContent = q.length;
+    document.getElementById('queue-list').textContent =
+      q.length ? q.length + ' ' + MSG.queued : MSG.allSent;
+  }
+
+  function sync() {
+    var q = readQueue();
+    if (!q.length || !navigator.onLine) { return; }
+    fetch('/api/checkin/' + TOKEN, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({entries: q})
+    }).then(function (r) { return r.json(); })
+      .then(function (result) {
+        if (result && result.ok) {
+          // Entries carry a client id, so a retried batch cannot duplicate.
+          writeQueue([]);
+          flash(MSG.sent);
+        }
+      })
+      .catch(function () { /* stay queued; try again later */ });
+  }
+
+document.querySelectorAll('[data-log]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var row = button.closest('[data-programme-row]');
+    if (!row) { return; }
+
+    row.setAttribute(
+      'data-completed',
+      button.getAttribute('data-log') === 'done' ? '1' : '0'
+    );
+
+    row.querySelectorAll('[data-log]').forEach(function (b) {
+      b.classList.remove('tapped');
+    });
+
+    button.classList.add('tapped');
+  });
+});
+
+document.querySelectorAll('[data-save-activity]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var programmeId = button.getAttribute('data-save-activity');
+    var row = document.querySelector(
+      '[data-programme-row="' + programmeId + '"]'
+    );
+
+    if (!row) { return; }
+
+    var completed = row.getAttribute('data-completed');
+
+    if (completed === null) {
+      flash('Please select Completed or Not completed.', 'warning');
+      return;
+    }
+
+    var responseBox = row.querySelector('[data-response]');
+    var note = responseBox ? responseBox.value.trim() : '';
+
+    enqueue({
+      kind: 'activity',
+      programme_id: programmeId,
+      completed: completed === '1',
+      note: note
+    });
+
+    if (responseBox) {
+      responseBox.value = '';
+    }
+
+    row.removeAttribute('data-completed');
+    row.querySelectorAll('[data-log]').forEach(function (b) {
+      b.classList.remove('tapped');
+    });
+  });
+});
+
+  document.querySelectorAll('[data-adl]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      markTapped(button);
+      enqueue({
+        kind: 'adl',
+        domain: button.getAttribute('data-adl'),
+        dependence: parseInt(button.getAttribute('data-level'), 10)
+      });
+    });
+  });
+
+  document.getElementById('sync-now').addEventListener('click', function () {
+    if (!navigator.onLine) { flash(MSG.noSignal); return; }
+    sync();
+  });
+
+  function showConnection() {
+    var banner = document.getElementById('offline-banner');
+    banner.hidden = navigator.onLine;
+  }
+
+  window.addEventListener('online', function () { showConnection(); sync(); });
+  window.addEventListener('offline', showConnection);
+  showConnection();
+  render();
+  sync();
+})();
+</script>
+
+{% endblock %}

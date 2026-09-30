@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Setup - OT Support{% endblock %}
+{% block content %}
+<h1>No data ingested yet</h1>
+<p class="lede">Run the pipeline once and this becomes the clinic dashboard.</p>
+<div class="card">
+  <h3>1. Ingest (de-identifies, maps to canonical schema, runs the quality gate)</h3>
+  <p class="mono small">python -m otsupport.cli ingest --source {{ source }} --in furaha_combined_modeling_dataset.csv</p>
+  <h3>2. Train</h3>
+  <p class="mono small">python -m otsupport.cli train --source {{ source }}</p>
+  <h3>3. Reload</h3>
+  <form method="post" action="/reload"><button type="submit">Reload application state</button></form>
+</div>
+{% endblock %}

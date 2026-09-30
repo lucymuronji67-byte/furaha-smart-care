@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}Intake - OT Support{% endblock %}
+{% block content %}
+
+<h1>New child &mdash; intake and assessment</h1>
+<p class="lede">
+  Register a child and record the first assessment in one pass. The record is saved,
+  scored immediately, and joins the triage worklist. The next training run picks it up.
+</p>
+
+<div class="card">
+  <h2>Child already registered?</h2>
+  <p class="small muted">
+    If this child has visited the clinic before, search for the existing record
+    and complete a reassessment instead of registering the child again.
+  </p>
+
+  <a href="/assess" class="btn btn-primary">
+    Search existing child for reassessment
+  </a>
+</div>
+
+<div class="notice">
+  <strong>No names are stored</strong>
+  The child receives a pseudonymous id at registration. Use your own clinic file
+  number as the reference if you need to link back &mdash; it is the only free-text
+  identifier this system keeps, so do not put a name in it.
+</div>
+
+<form method="post" action="/intake">
+  <div class="card">
+    <h2>Child</h2>
+    <div class="inline">
+     <div class="field">
+    <label>Child's Name</label>
+    <input
+        type="text"
+        name="child_name"
+        placeholder="Enter child's full name"
+        required
+    >
+</div>
+<div class="field">
+    <label>Age</label>
+    <input
+        type="text"
+        name="age"
+        placeholder="e.g. 4 years"
+        required
+    >
+</div>
+
+<div class="field">
+    <label>Severity</label>
+    <select name="severity" required>
+        <option value="">Select severity</option>
+        <option value="Low">Low</option>
+        <option value="Moderate">Moderate</option>
+        <option value="High">High</option>
+    </select>
+</div>
+
+<div class="field">
+    <label>Diagnosis</label>
+    <input
+        type="text"
+        name="diagnosis"
+        placeholder="Enter diagnosis"
+        required
+    >
+</div>
+
+<div class="field">
+    <label>Clinic reference (not a name)</label>
+    <input
+        type="text"
+        name="display_ref"
+        placeholder="e.g. FCME/100/2020"
+        pattern="^(FCLA|FCKOR|FCLO|FCLON|GS|FCMK|FCME)/[0-9]+/[0-9]{4}$"
+        title="Use format PREFIX/NUMBER/YEAR, e.g. FCME/100/2020"
+        required
+>
+      </div>
+      <div class="field">
+        <label>Date of birth</label>
+        <input type="date" name="date_of_birth">
+      </div>
+      <div class="field">
+        <label>Sex</label>
+        <select name="sex"><option value="">-</option><option>M</option><option>F</option></select>
+      </div>
+      <div class="field">
+        <label>Assessed on</label>
+        <input type="date" name="assessed_on" value="{{ today }}">
+      </div>
+    </div>
+    <div class="inline" style="margin-top:10px">
+<div class="field">
+  <label>Guardian</label>
+  <select name="child.guardian_relationship">
+    <option>Mother</option>
+    <option>Father</option>
+    <option>Grand Parent</option>
+    <option>Other</option>
+  </select>
+</div>
+
+<div class="field">
+  <label>Guardian phone number</label>
+  <input
+    type="tel"
+    name="child.guardian_phone"
+    placeholder="e.g. 0712345678"
+    required
+  >
+</div>
+      <div class="field">
+        <label>Delivery</label>
+        <select name="child.delivery_mode">
+          <option>Spontaneous Vaginal Delivery</option>
+          <option>Cesarean Delivery</option>
+          <option>Assisted Vaginal Delivery</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Payment status</label>
+        <select name="child.payment_status">
+          <option>Paid</option><option>Needy</option><option>Not Paid</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Consent</h2>
+    <p class="small muted" style="margin-top:-6px">
+      Record what this family actually agreed to. The clinic's existing photograph
+      consent covers neither of these, so leaving them unticked is the honest default.
+    </p>
+    <div class="checkgrid">
+      <label><input type="checkbox" name="consent_data_use">
+        Data may be used to improve the service</label>
+      <label><input type="checkbox" name="consent_decision_support">
+        Algorithmic decision support may be used</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Occupational performance</h2>
+    <p class="small muted" style="margin-top:-6px">
+      Leave anything not assessed blank. The model records that it was missing rather
+      than guessing a value.
+    </p>
+    {% for domain, items in domains.items() %}
+    <div class="domain-head">{{ domain.replace('_', ' ') }}</div>
+    <div class="grid cols-3">
+      {% for item in items %}
+      <div class="field">
+        <label>{{ item.replace('_', ' ') }}</label>
+        <select name="perf.{{ domain }}.{{ item }}">
+          <option value="">not assessed</option>
+          <option value="0.0">typical / achieved</option>
+          <option value="0.5">partial / with support</option>
+          <option value="1.0">not achieved / impaired</option>
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h2>Activities of daily living</h2>
+    <div class="grid cols-3">
+      {% for domain in adl_domains %}
+      <div class="field">
+        <label style="text-transform:capitalize">{{ domain.replace('_', ' ') }}</label>
+        <select name="adl.{{ domain }}">
+          <option value="">not assessed</option>
+          {% for value, label in dependence_labels.items() %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card">
+      <h2>OTIMPRESSION</h2>
+      <div class="checkgrid">
+        {% for d in dx_options %}
+        <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <h2>Comorbid Problems</h2>
+      <div class="checkgrid">
+        {% for d in dx_options %}
+        <label><input type="checkbox" name="dx.{{ d }}"> {{ d.replace('_', ' ') }}</label>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label>Clinical note</label>
+      <textarea name="notes" rows="3" placeholder="Presenting concern, plan, anything the numbers miss"></textarea>
+    </div>
+    <button type="submit" data-busy-label="Registering and scoring...">Register and score</button>
+  </div>
+</form>
+
+{% if recent %}
+<h2>Recently registered</h2>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Child</th><th>Reference</th><th>Registered</th><th></th></tr></thead>
+      <tbody>
+      {% for c in recent %}
+        <tr>
+          <td>
+  <div>{{ c.child_name or 'Name not recorded' }}</div>
+  <div class="small muted mono">{{ c.child_id }}</div>
+</td>
+          <td class="small">{{ c.display_ref or '—' }}</td>
+          <td class="small muted">{{ c.created_at[:16].replace('T', ' ') }}</td>
+          <td style="text-align:right"><a href="/live/{{ c.child_id }}" class="small">Open &rarr;</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Drift &amp; field performance - OT Support{% endblock %}
+{% block content %}
+
+<h1>Drift &amp; field performance</h1>
+<p class="lede">
+  What cross-validation cannot tell you: whether the population still resembles the
+  training cohort, whether therapists still agree with the predictions, and whether
+  the predictions turned out to be right.
+</p>
+
+<div class="notice">
+  <strong>Nothing here is computed from cross-validation</strong>
+  These figures come from what has actually happened since the models were fitted.
+  Early on they will mostly say "not enough evidence yet" &mdash; that is the honest
+  answer, and better than a number computed from four rows.
+</div>
+
+<div class="card">
+  <div class="row-between">
+    <div>
+      <h2 style="margin:0">Overall</h2>
+      <p class="small muted" style="margin:4px 0 0">
+        Signals need at least {{ report.min_for_signal }} observations before they
+        are reported as anything but insufficient.
+      </p>
+    </div>
+    <span class="badge {% if report.status == 'alert' %}high{% elif report.status == 'watch' %}moderate{% else %}low{% endif %}">
+      {{ report.status }}
+    </span>
+  </div>
+</div>
+
+{% for finding in report.findings %}
+<div class="card">
+  <div class="row-between">
+    <div>
+      <strong class="mono">{{ finding.id }}</strong>
+      <div class="small" style="margin-top:4px">{{ finding.message }}</div>
+    </div>
+    {% if finding.level == 'alert' %}<span class="badge high">alert</span>
+    {% elif finding.level == 'watch' %}<span class="badge moderate">watch</span>
+    {% elif finding.level == 'insufficient' %}<span class="badge neutral">not enough data</span>
+    {% else %}<span class="badge low">ok</span>{% endif %}
+  </div>
+
+  {% if finding.detail.shifts %}
+  <div class="divider"></div>
+  <h3>Largest population shifts</h3>
+  <p class="small muted" style="margin-top:-4px">
+    Standardised mean difference: how far the live cohort has moved from training,
+    in standard deviations. Beyond 1.0, refit before trusting predictions.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Feature</th><th style="text-align:right">SMD</th></tr></thead>
+      <tbody>
+      {% for s in finding.detail.shifts %}
+        <tr>
+          <td class="mono small">{{ s.feature }}</td>
+          <td class="mono small" style="text-align:right">
+            {% if s.smd|abs >= 1.0 %}<span class="badge high">{{ '%+.2f'|format(s.smd) }}</span>
+            {% elif s.smd|abs >= 0.5 %}<span class="badge moderate">{{ '%+.2f'|format(s.smd) }}</span>
+            {% else %}{{ '%+.2f'|format(s.smd) }}{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif finding.detail.rate is defined %}
+  <div class="divider"></div>
+  <div class="grid cols-4">
+    <div class="stat"><div class="value">{{ (finding.detail.rate * 100) | round(0) | int }}%</div><div class="label">agreement</div></div>
+    <div class="stat"><div class="value">{{ finding.detail.n }}</div><div class="label">ratings</div></div>
+    <div class="stat"><div class="value">{{ finding.detail.agreed }}</div><div class="label">agreed</div></div>
+    <div class="stat"><div class="value">{{ finding.detail.disagreed }}</div><div class="label">disagreed</div></div>
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<h2>Recent clinician feedback</h2>
+{% if feedback %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>When</th><th>Child</th><th>Target</th><th>Predicted</th><th>Agreed</th><th>Clinician said</th></tr></thead>
+      <tbody>
+      {% for f in feedback %}
+        <tr>
+          <td class="mono small">{{ f.created_at[:16].replace('T',' ') }}</td>
+          <td><a href="/live/{{ f.child_id }}" class="mono small">{{ f.child_id }}</a></td>
+          <td class="small">{{ f.target.replace('_',' ') }}</td>
+          <td class="mono small">{% if f.predicted is not none %}{{ '%.2f'|format(f.predicted) }}{% else %}&mdash;{% endif %}</td>
+          <td>{% if f.agreed == 1 %}<span class="badge low">yes</span>{% elif f.agreed == 0 %}<span class="badge high">no</span>{% else %}&mdash;{% endif %}</td>
+          <td class="small muted">{{ f.clinician_value or f.note or '' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card empty">
+  No feedback yet. Open a child with a stored assessment and mark each prediction
+  agree or disagree &mdash; that is the only way this system can ever measure itself
+  in the field.
+</div>
+{% endif %}
+
+<h2>Consent gaps</h2>
+{% if consent_gaps %}
+<div class="notice danger">
+  <strong>{{ consent_gaps | length }} child(ren) have no recorded consent for decision support</strong>
+  Predictions are still shown for them. Record consent on each child's page, or stop
+  using model output for those children.
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Child</th><th>Reference</th><th>Registered</th></tr></thead>
+      <tbody>
+      {% for c in consent_gaps[:25] %}
+        <tr>
+          <td><a href="/live/{{ c.child_id }}" class="mono small">{{ c.child_id }}</a></td>
+          <td class="small">{{ c.display_ref or '&mdash;' | safe }}</td>
+          <td class="small muted">{{ c.created_at[:10] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card empty">Every live child has recorded consent for decision support.</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+
+  <meta charset="utf-8">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>{% block title %}OT Support{% endblock %}</title>
+
+  <link rel="stylesheet" href="/static/style.css">
+
+ <style>
+/* =========================================================
+   FURAHA OT SMARTCARE
+   Fortis-inspired healthcare theme
+   ========================================================= */
+
+:root {
+  --bg: #f8fafa;
+  --surface: #ffffff;
+  --surface-elevated: #f1f4f4;
+  --surface-hover: #f0f0f0;
+
+  --primary: #0b383e;
+  --primary-hover: #095458;
+  --primary-dark: #072b2e;
+
+  --secondary: #afd23f;
+  --secondary-light: #c8e165;
+
+  --mint: #b9dcd5;
+  --mint-light: #e9f3f1;
+
+  --text: #232323;
+  --text-soft: #404948;
+  --muted: #707978;
+
+  --border: #e1e6e5;
+
+  --success: #24a147;
+  --warning: #ff832c;
+  --danger: #c0392b;
+
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 80px;
+
+  --shadow: 0 6px 20px rgba(11, 56, 62, 0.08);
+}
+
+/* =========================
+   PAGE
+   ========================= */
+
+html,
+body {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+
+body {
+  font-family: "Mulish", "Segoe UI", Arial, sans-serif;
+}
+
+/* =========================
+   HEADER
+   ========================= */
+
+.topbar {
+  background: var(--primary) !important;
+  border-bottom: none !important;
+  color: #ffffff !important;
+  min-height: 70px;
+}
+
+.brand {
+  color: #ffffff !important;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.brand span {
+  color: var(--secondary) !important;
+}
+
+/* =========================
+   NAVIGATION
+   ========================= */
+
+.topbar nav a {
+  color: #dbe8e6 !important;
+  border-radius: 999px;
+  padding: 8px 12px;
+  transition: all 0.2s ease;
+}
+
+.topbar nav a:hover {
+  color: #ffffff !important;
+  background: rgba(255,255,255,0.10);
+}
+
+.topbar nav a.active {
+  color: var(--primary) !important;
+  background: var(--secondary) !important;
+  border-bottom: none !important;
+  font-weight: 700;
+}
+
+/* =========================
+   MAIN CONTENT
+   ========================= */
+
+main {
+  background: var(--bg);
+}
+
+/* =========================
+   HEADINGS
+   ========================= */
+
+h1,
+h2,
+h3,
+h4,
+h5 {
+  color: var(--primary) !important;
+  font-weight: 700;
+}
+
+.lede {
+  color: var(--muted) !important;
+}
+
+/* =========================
+   CARDS
+   ========================= */
+
+.card,
+.stat {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--shadow) !important;
+}
+
+.card:hover {
+  border-color: var(--mint) !important;
+}
+
+/* =========================
+   STATISTICS
+   ========================= */
+
+.stat .value {
+  color: var(--primary) !important;
+  font-weight: 800;
+}
+
+.stat .label {
+  color: var(--text-soft) !important;
+}
+
+.stat .sub {
+  color: var(--muted) !important;
+}
+
+/* =========================
+   LINKS
+   ========================= */
+
+a {
+  color: var(--primary) !important;
+}
+
+a:hover {
+  color: var(--primary-hover) !important;
+}
+
+/* =========================
+   PRIMARY BUTTONS
+   ========================= */
+
+button,
+.btn,
+input[type="submit"],
+input[type="button"] {
+  background: var(--primary) !important;
+  color: #ffffff !important;
+  border: 1px solid var(--primary) !important;
+  border-radius: var(--radius-pill) !important;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+button:hover,
+.btn:hover,
+input[type="submit"]:hover,
+input[type="button"]:hover {
+  background: var(--primary-hover) !important;
+  border-color: var(--primary-hover) !important;
+  transform: translateY(-1px);
+}
+
+/* =========================
+   GREEN / LIME ACTIONS
+   ========================= */
+
+button.accent,
+.btn.accent {
+  background: var(--secondary) !important;
+  color: var(--primary) !important;
+  border-color: var(--secondary) !important;
+}
+
+button.accent:hover,
+.btn.accent:hover {
+  background: var(--secondary-light) !important;
+}
+
+/* =========================
+   GHOST BUTTONS
+   ========================= */
+
+button.ghost,
+.btn.ghost {
+  background: transparent !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255,255,255,0.35) !important;
+}
+
+button.ghost:hover,
+.btn.ghost:hover {
+  background: rgba(255,255,255,0.10) !important;
+}
+
+/* =========================
+   FORM CONTROLS
+   ========================= */
+
+input,
+select,
+textarea {
+  background: #ffffff !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary) !important;
+  outline: 3px solid rgba(185,220,213,0.35) !important;
+}
+
+/* =========================
+   TABLES
+   ========================= */
+
+.table-wrap {
+  background: #ffffff !important;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+table {
+  background: #ffffff !important;
+}
+
+th {
+  background: var(--surface-elevated) !important;
+  color: var(--primary) !important;
+  font-weight: 700;
+}
+
+td {
+  border-color: var(--border) !important;
+}
+
+tbody tr:hover {
+  background: var(--mint-light) !important;
+}
+
+/* =========================
+   BARS / PROGRESS
+   ========================= */
+
+.bar {
+  background: var(--surface-elevated) !important;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bar i {
+  background: var(--secondary) !important;
+  border-radius: 999px;
+}
+
+/* =========================
+   BADGES
+   ========================= */
+
+.badge {
+  border-radius: var(--radius-pill) !important;
+  font-weight: 700;
+}
+
+.badge.accent {
+  background: var(--secondary) !important;
+  color: var(--primary) !important;
+  border-color: var(--secondary) !important;
+}
+
+.badge.low {
+  background: #e3f3e7 !important;
+  color: #176b32 !important;
+}
+
+.badge.moderate {
+  background: #fff0df !important;
+  color: #a85b00 !important;
+}
+
+.badge.high {
+  background: #fde5e4 !important;
+  color: #a42d27 !important;
+}
+
+.badge.neutral {
+  background: var(--surface-elevated) !important;
+  color: var(--text-soft) !important;
+  border-color: var(--border) !important;
+}
+
+/* =========================
+   NOTICES
+   ========================= */
+
+.notice {
+  background: var(--mint-light) !important;
+  border: 1px solid var(--mint) !important;
+  border-radius: var(--radius-lg) !important;
+}
+
+/* =========================
+   DIVIDERS
+   ========================= */
+
+.divider {
+  border-color: var(--border) !important;
+}
+
+/* =========================
+   FOOTER
+   ========================= */
+
+footer {
+  background: var(--primary) !important;
+  color: #dbe8e6 !important;
+  border-top: none !important;
+}
+
+/* =========================
+   CODE
+   ========================= */
+
+code,
+.mono {
+  color: var(--primary) !important;
+}
+
+/* =========================
+   PILL LISTS
+   ========================= */
+
+.pill-list {
+  border-color: var(--border) !important;
+}
+
+/* =========================
+   ALERT / DANGER BANNER
+   ========================= */
+
+.banner-danger {
+  border-radius: var(--radius-lg);
+}
+
+/* =========================
+   MOBILE
+   ========================= */
+
+@media (max-width: 800px) {
+  .topbar {
+    min-height: auto;
+  }
+
+  .topbar nav {
+    gap: 4px;
+  }
+
+  .topbar nav a {
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+
+  .card,
+  .stat {
+    border-radius: 14px !important;
+  }
+}
+/* =========================
+ /* =========================
+   FURAHA FULL-PAGE OT BACKGROUND
+   ========================= */
+
+body {
+  background:
+    linear-gradient(
+      rgba(255, 255, 255, 0.55),
+      rgba(255, 255, 255, 0.55)
+    ),
+    url("/static/images/ot-background.png") center center / cover fixed no-repeat !important;
+}
+
+#main {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  min-height: calc(100vh - 160px);
+  margin: 30px auto;
+  padding: 30px;
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 20px;
+  box-shadow: 0 8px 30px rgba(11, 56, 62, 0.10);
+}
+
+@media (max-width: 1300px) {
+  body {
+    background-attachment: scroll !important;
+  }
+
+  #main {
+    margin: 15px;
+    padding: 20px;
+  }
+}
+</style>
+
+</head>
+<body>
+<a href="#main" class="skip-link">Skip to main content</a>
+
+{% if request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+<header class="topbar">
+  <div class="brand">OT<span>Support</span></div>
+  <nav class="main" aria-label="Primary">
+    <a href="/" {% if request.url.path == '/' %}class="active" aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/triage" {% if '/triage' in request.url.path %}class="active" aria-current="page"{% endif %}>Triage</a>
+    <a href="/intake" {% if request.url.path.startswith('/intake') or request.url.path.startswith('/live') %}class="active" aria-current="page"{% endif %}>Intake</a>
+    <a href="/cohort" {% if '/cohort' in request.url.path %}class="active" aria-current="page"{% endif %}>Cohort</a>
+    <a href="/assess" {% if '/assess' in request.url.path %}class="active" aria-current="page"{% endif %}>Assess</a>
+    <a href="/models" {% if '/models' in request.url.path %}class="active" aria-current="page"{% endif %}>Models</a>
+    <a href="/drift" {% if '/drift' in request.url.path %}class="active" aria-current="page"{% endif %}>Drift</a>
+    <a href="/explore" {% if request.url.path.startswith('/explore') or request.url.path.startswith('/drafts') %}class="active" aria-current="page"{% endif %}>Explore</a>
+    <a href="/quality" {% if '/quality' in request.url.path %}class="active" aria-current="page"{% endif %}>Quality</a>
+    <a href="/data" {% if request.url.path.startswith('/data') %}class="active" aria-current="page"{% endif %}>Data</a>
+    <a href="/docs" {% if '/docs' in request.url.path %}class="active" aria-current="page"{% endif %}>Docs</a>
+    <a href="/settings" {% if '/settings' in request.url.path %}class="active" aria-current="page"{% endif %}>Settings</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="topmeta">
+    {% if principal and principal.authenticated %}
+      {{ principal.display_name }} <span class="badge neutral">{{ principal.role }}</span>
+      <form method="post" action="/logout" style="display:inline">
+        <button class="ghost small" type="submit">Sign out</button>
+      </form>
+    {% else %}
+      <a href="/login" class="small">Sign in</a>
+    {% endif %}
+  </div>
+</header>
+{% endif %}
+
+{% if not users_configured and request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+<div class="banner-danger" role="alert">
+  <strong>This application has no accounts and is open to anyone who can reach it.</strong>
+  It holds children's clinical records. <a href="/settings#users">Create the first account</a>
+  &mdash; sign-in becomes mandatory the moment you do.
+</div>
+{% endif %}
+
+<!-- Announced to screen readers as well as shown: assertive, because it is
+     always the direct result of something the user just did. -->
+<div class="toast-region" role="status" aria-live="assertive" aria-atomic="true">
+  {% if flash %}
+  <div class="toast toast-{{ flash.level }}" data-toast>
+    <span class="toast-icon" aria-hidden="true">{{ flash.icon }}</span>
+    <div class="toast-body">
+      <div class="toast-message">{{ flash.message }}</div>
+      {% if flash.detail %}<div class="toast-detail">{{ flash.detail }}</div>{% endif %}
+    </div>
+    <button type="button" class="toast-close" aria-label="Dismiss">&times;</button>
+  </div>
+  {% endif %}
+</div>
+
+<main id="main">
+
+
+  {% block content %}{% endblock %}
+
+</main>
+
+<footer>
+  Decision support for a qualified occupational therapist. The model ranks and flags;
+  the therapist decides. Not a diagnostic instrument.
+</footer>
+<script>
+(function () {
+  // --- toasts -------------------------------------------------------------
+  document.querySelectorAll('[data-toast]').forEach(function (toast) {
+    var close = function () {
+      toast.classList.add('toast-leaving');
+      setTimeout(function () { toast.remove(); }, 220);
+    };
+    toast.querySelector('.toast-close').addEventListener('click', close);
+    // Errors and warnings stay until dismissed; they usually need an action.
+    if (!/toast-(error|warning)/.test(toast.className)) {
+      setTimeout(close, 6000);
+    }
+  });
+
+  // --- destructive actions need an explicit yes ---------------------------
+  document.querySelectorAll('[data-confirm]').forEach(function (element) {
+    var form = element.closest('form');
+    (form || element).addEventListener('submit', function (event) {
+      if (!window.confirm(element.getAttribute('data-confirm'))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    });
+  });
+
+  // --- a click must visibly do something ----------------------------------
+  // Without this a slow POST looks like a dead button, and the honest user
+  // response to a dead button is to press it again.
+  document.querySelectorAll('form').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      // The button actually clicked - not the first one in the form. A form with
+      // Agree and Disagree has two submitters, and disabling the wrong one both
+      // lies to the user and drops the value the server needs.
+      var button = event.submitter
+        || form.querySelector('button[type=submit], button:not([type])');
+      if (!button || button.dataset.busy) { return; }
+      // Let the browser run validation first.
+      if (form.checkValidity && !form.checkValidity()) { return; }
+
+      // A disabled button contributes nothing to the submission, so a named
+      // submitter's value has to be carried separately or the field arrives
+      // missing and the request fails validation.
+      if (button.name) {
+        var carried = document.createElement('input');
+        carried.type = 'hidden';
+        carried.name = button.name;
+        carried.value = button.value;
+        form.appendChild(carried);
+      }
+      button.dataset.busy = '1';
+      button.dataset.idleLabel = button.textContent;
+      button.textContent = button.getAttribute('data-busy-label') || 'Working...';
+      button.classList.add('is-busy');
+      button.disabled = true;
+      // Re-enable if the page is restored from the back/forward cache.
+      setTimeout(function () {
+        if (!button.isConnected) { return; }
+        button.disabled = false;
+        button.classList.remove('is-busy');
+        button.textContent = button.dataset.idleLabel;
+        delete button.dataset.busy;
+      }, 15000);
+    });
+  });
+
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) { return; }
+    document.querySelectorAll('button.is-busy').forEach(function (button) {
+      button.disabled = false;
+      button.classList.remove('is-busy');
+      if (button.dataset.idleLabel) { button.textContent = button.dataset.idleLabel; }
+      delete button.dataset.busy;
+    });
+  });
+})();
+</script>
+</body>
+</html>

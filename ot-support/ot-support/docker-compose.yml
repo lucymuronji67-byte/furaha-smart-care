@@ -1,0 +1,57 @@
+# Two services: the app, and Caddy in front of it for HTTPS.
+#
+# The app itself speaks plain HTTP and must never be exposed directly. Session
+# cookies and children's records over an unencrypted link on a shared clinic
+# network is the failure this file exists to prevent.
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Africa/Nairobi}
+      OTSUPPORT_TZ: ${TZ:-Africa/Nairobi}
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./reports:/app/reports
+    # Bound to loopback: only the proxy can reach it.
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  proxy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Nightly backup of the live database through SQLite's backup API.
+  # A file copy of a WAL database mid-write can be torn; this cannot.
+  backup:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          sleep 86400
+          python -m otsupport.admin backup --keep 14 || true
+        done
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}{{ target }} performance - OT Support{% endblock %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <h1>{{ target.replace('_', ' ') }} &mdash; performance</h1>
+    <p class="lede" style="margin-bottom:6px">{{ spec.description }}</p>
+  </div>
+  <a href="/models/{{ target }}" class="small">Model card &rarr;</a>
+</div>
+
+{% if not binary %}
+<div class="notice">
+  <strong>Not a binary classifier</strong>
+  Precision, recall, F1 and ROC are defined for binary classification. This target is
+  <span class="mono">{{ spec.kind }}</span>, so it is scored with
+  {% if spec.kind == 'survival' %}the concordance index{% else %}Spearman correlation and mean absolute error{% endif %}
+  instead. Inventing a threshold to force it into a confusion matrix would be a
+  worse answer, not a more complete one.
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>
+      {% for k, v in (meta.metrics or {}).items() %}
+      <tr><td class="small">{{ k }}</td><td class="mono small">{{ '%.4f'|format(v) if v is number else v }}</td></tr>
+      {% endfor %}
+      {% if meta.c_index is defined %}
+      <tr><td class="small">c_index</td><td class="mono small">{{ '%.4f'|format(meta.c_index) }}</td></tr>
+      {% endif %}
+    </tbody></table>
+  </div>
+</div>
+{% else %}
+
+<div class="notice">
+  <strong>Every number here is out-of-fold</strong>
+  Precision, recall, F1, the curves and the confusion matrix are all computed from
+  predictions made by a model that never saw the child it is scoring. None of them
+  are in-sample.
+</div>
+
+<!-- ---------------- headline metrics ---------------- -->
+<div class="grid cols-4">
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(meta.metrics.roc_auc) }}</div>
+    <div class="label">ROC-AUC</div>
+    <div class="sub">&plusmn;{{ '%.3f'|format(meta.metrics.roc_auc_sd) }} &middot; 0.5 is chance</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(point.f1) }}</div>
+    <div class="label">F1 score</div>
+    <div class="sub">at threshold {{ '%.2f'|format(point.threshold) }}</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(point.precision) }}</div>
+    <div class="label">Precision</div>
+    <div class="sub">of those flagged, this share were right</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(point.recall) }}</div>
+    <div class="label">Recall (sensitivity)</div>
+    <div class="sub">of true cases, this share were caught</div>
+  </div>
+</div>
+
+<div class="grid cols-4" style="margin-top:14px">
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(meta.metrics.pr_auc) }}</div>
+    <div class="label">PR-AUC</div>
+    <div class="sub">floor is prevalence {{ '%.2f'|format(curves.prevalence) }}, not 0.5</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(point.specificity) }}</div>
+    <div class="label">Specificity</div>
+    <div class="sub">true negatives correctly cleared</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(point.balanced_accuracy) }}</div>
+    <div class="label">Balanced accuracy</div>
+    <div class="sub">accuracy {{ '%.3f'|format(point.accuracy) }} unadjusted</div>
+  </div>
+  <div class="stat">
+    <div class="value">{{ '%.3f'|format(meta.permutation.mean) }}</div>
+    <div class="label">Shuffled-label null</div>
+    <div class="sub">what this recipe scores on noise (PR-AUC)</div>
+  </div>
+</div>
+
+<!-- ---------------- threshold control ---------------- -->
+<div class="card" style="margin-top:16px">
+  <div class="row-between">
+    <div>
+      <h3 style="margin:0">Operating point</h3>
+      <p class="small muted" style="margin:4px 0 0">
+        A threshold is a clinical choice, not a statistical one. Lower it to miss
+        fewer children; raise it to send fewer families through an unnecessary step.
+      </p>
+    </div>
+    <form method="get" action="/models/{{ target }}/performance" class="inline" style="margin:0">
+      <div class="field" style="margin:0">
+        <label>Threshold</label>
+        <select name="threshold" onchange="this.form.submit()">
+          {% for row in sweep %}
+          <option value="{{ row.threshold }}" {% if row.threshold == point.threshold %}selected{% endif %}>
+            {{ '%.2f'|format(row.threshold) }}{% if row.threshold == curves.best_f1_threshold %} (best F1){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Confusion matrix at {{ '%.2f'|format(point.threshold) }}</h3>
+    {{ confusion_svg | safe }}
+    <div class="table-wrap" style="margin-top:10px">
+      <table>
+        <tbody>
+          <tr><td class="small muted">True positives</td><td class="mono small">{{ point.tp }}</td>
+              <td class="small muted">False positives</td><td class="mono small">{{ point.fp }}</td></tr>
+          <tr><td class="small muted">False negatives</td><td class="mono small">{{ point.fn }}</td>
+              <td class="small muted">True negatives</td><td class="mono small">{{ point.tn }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted" style="margin-top:8px">
+      In this setting a false negative is a child whose support need is missed, and a
+      false positive is a family sent to an appointment they did not need. They are
+      not equally costly, which is why the threshold is adjustable.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>ROC curve</h3>
+    {{ roc_svg | safe }}
+    <p class="small muted">
+      Each point is a threshold. The dashed diagonal is chance. Area under this
+      curve is {{ '%.3f'|format(meta.metrics.roc_auc) }}.
+    </p>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Precision-recall curve</h3>
+    {{ pr_svg | safe }}
+    <p class="small muted">
+      The dashed line is prevalence ({{ '%.2f'|format(curves.prevalence) }}) &mdash; the
+      precision a coin-flip would reach. PR-AUC only means something against that
+      floor, never against 0.5.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>Precision, recall and F1 across thresholds</h3>
+    {{ sweep_legend | safe }}
+    {{ sweep_svg | safe }}
+    <p class="small muted">
+      Precision and recall trade against each other. F1 peaks at
+      {{ '%.2f'|format(curves.best_f1_threshold) }}, but the right threshold depends on
+      which error you would rather make.
+    </p>
+  </div>
+</div>
+
+<!-- ---------------- table view (relief) ---------------- -->
+<div class="card">
+  <h3>All operating points</h3>
+  <p class="small muted" style="margin-top:-4px">
+    The same data as the chart above, readable without colour.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Threshold</th><th>Precision</th><th>Recall</th><th>F1</th>
+        <th>Specificity</th><th>TP</th><th>FP</th><th>FN</th><th>TN</th>
+      </tr></thead>
+      <tbody>
+      {% for row in sweep %}
+        <tr {% if row.threshold == point.threshold %}style="background:var(--accent-soft)"{% endif %}>
+          <td class="mono small">{{ '%.2f'|format(row.threshold) }}</td>
+          <td class="mono small">{{ '%.3f'|format(row.precision) }}</td>
+          <td class="mono small">{{ '%.3f'|format(row.recall) }}</td>
+          <td class="mono small"><strong>{{ '%.3f'|format(row.f1) }}</strong></td>
+          <td class="mono small">{{ '%.3f'|format(row.specificity) }}</td>
+          <td class="mono small">{{ row.tp }}</td><td class="mono small">{{ row.fp }}</td>
+          <td class="mono small">{{ row.fn }}</td><td class="mono small">{{ row.tn }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

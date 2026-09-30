@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Sign in - OT Support{% endblock %}
+{% block content %}
+
+<div style="max-width:400px;margin:40px auto">
+  <h1>Sign in</h1>
+  <p class="lede">This system holds children's clinical records.</p>
+
+  {% if error %}
+  <div class="notice danger" role="alert"><strong>{{ error }}</strong></div>
+  {% endif %}
+
+  {% if not users_configured %}
+  <div class="notice warn">
+    <strong>No accounts exist yet</strong>
+    The application is currently open to anyone who can reach it. Create the first
+    account on the Settings page and sign-in becomes mandatory immediately.
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="field">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" required autofocus
+               autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" required
+               autocomplete="current-password">
+      </div>
+      <button type="submit" data-busy-label="Signing in...">Sign in</button>
+    </form>
+  </div>
+
+  <p class="small muted">
+    Sessions last {{ 12 }} hours. Every action you take is recorded in the audit log
+    against your username.
+  </p>
+</div>
+
+{% endblock %}
