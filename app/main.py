@@ -112,7 +112,8 @@ class State:
 state = State()
 
 db.init_db()
-live.init_db()
+if os.getenv('VERCEL') != '1':
+    live.init_db()
 auth.init_db()
 
 # Load the last accepted master dataset when the application starts.
