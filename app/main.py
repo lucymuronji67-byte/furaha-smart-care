@@ -115,7 +115,7 @@ state = State()
 db.init_db()
 if os.getenv('VERCEL') != '1':
     live.init_db()
-auth.init_db()
+    auth.init_db()
 
 # Load the last accepted master dataset when the application starts.
 # Nothing is uploaded or recalculated just because the app was restarted.
@@ -3196,3 +3196,4 @@ def reload_state():
 def health():
     return {"status": "ok", "data_loaded": state.ready,
             "models": state.scorer.available, "monitoring": db.stats()}
+
