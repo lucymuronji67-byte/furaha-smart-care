@@ -11,6 +11,7 @@ to a USB stick is an operational feature, not a compromise.
 """
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
