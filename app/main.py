@@ -114,8 +114,14 @@ class State:
                 self.canonical = pd.DataFrame()
         except Exception as exc:
             if os.getenv("OTSUPPORT_MASTER_DATA_URL"):
-                print(f"Master dataset load failed: {type(exc).__name__}",
-                      file=sys.stderr)
+                print(
+                    f"Master dataset load failed: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+)
+                print(
+                    f"Analysis dataset load failed: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+) 
             self.canonical = pd.DataFrame()
 
         try:

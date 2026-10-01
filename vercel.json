@@ -1,3 +1,16 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json"
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "excludeFiles": [
+        "tests/**",
+        "docs/**",
+        ".pytest_cache/**",
+        "**/__pycache__/**",
+        "data/backups/**",
+        "data/live.sqlite3",
+        "data/monitoring.sqlite3"
+      ]
+    }
+  }
 }
