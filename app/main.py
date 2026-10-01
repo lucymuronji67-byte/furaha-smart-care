@@ -176,16 +176,21 @@ if VERCEL_MODE:
 # Load the last accepted master dataset when the application starts.
 # Nothing is uploaded or recalculated just because the app was restarted.
 if not VERCEL_SETUP_ERRORS:
+    startup_stage = "monitoring database initialization"
     try:
         db.init_db()
+        startup_stage = "live database initialization"
         live.init_db()
+        startup_stage = "authentication database initialization"
         auth.init_db()
         if VERCEL_MODE:
+            startup_stage = "initial admin setup"
             try:
                 auth.bootstrap_admin()
             except RuntimeError as exc:
                 VERCEL_SETUP_ERRORS.append(str(exc))
 
+        startup_stage = "dataset loading"
         if MASTER_DATASET.exists() or os.getenv("OTSUPPORT_MASTER_DATA_URL"):
             state.load(SOURCE)
         if VERCEL_MODE and state.canonical.empty:
@@ -197,7 +202,11 @@ if not VERCEL_SETUP_ERRORS:
     except Exception as exc:
         if not VERCEL_MODE:
             raise
-        print(f"Vercel startup failed ({type(exc).__name__})", file=sys.stderr)
+        print(
+            f"Vercel startup failed during {startup_stage} "
+            f"({type(exc).__name__})",
+            file=sys.stderr,
+        )
         VERCEL_SETUP_ERRORS.append(
             "Database initialization failed. Verify its connection URL and availability.")
 
