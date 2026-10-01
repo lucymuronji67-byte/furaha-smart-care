@@ -112,8 +112,8 @@ class State:
 
 state = State()
 
-db.init_db()
 if os.getenv('VERCEL') != '1':
+    db.init_db()
     live.init_db()
     auth.init_db()
 
@@ -3196,4 +3196,6 @@ def reload_state():
 def health():
     return {"status": "ok", "data_loaded": state.ready,
             "models": state.scorer.available, "monitoring": db.stats()}
+
+
 
