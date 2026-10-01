@@ -150,7 +150,7 @@ class State:
 
 state = State()
 
-VERCEL_MODE = os.getenv("VERCEL") == "1"
+VERCEL_MODE = os.getenv("VERCEL") == "1" or storage.using_postgres()
 VERCEL_SETUP_ERRORS: list[str] = []
 if VERCEL_MODE:
     if not storage.database_url():
@@ -3302,6 +3302,7 @@ def reload_state():
 def health():
     return {"status": "ok", "data_loaded": state.ready,
             "models": state.scorer.available, "monitoring": db.stats()}
+
 
 
 
