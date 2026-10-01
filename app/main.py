@@ -2398,19 +2398,24 @@ def settings(request: Request, new_key: str = "", audit_page: int = 1,
              backup: str = "", user_created: str = "", user_error: str = ""):
     context = base_context(request)
     per_page = 50
-    all_audit = live.recent_audit(2000)
+    all_audit = [] if os.getenv("VERCEL") == "1" else live.recent_audit(2000)
     pages = max(1, (len(all_audit) + per_page - 1) // per_page)
     audit_page = max(1, min(audit_page, pages))
     backups_dir = ROOT / "data" / "backups"
     context.update({
-        "api_keys": live.list_api_keys(),
-        "keys_configured": live.api_keys_configured(),
+        "api_keys": [] if os.getenv("VERCEL") == "1" else live.list_api_keys(),
+        "keys_configured": False if os.getenv("VERCEL") == "1" else live.api_keys_configured(),
         "new_key": new_key,
         "audit": all_audit[(audit_page - 1) * per_page: audit_page * per_page],
         "audit_page": audit_page,
         "audit_pages": pages,
-        "live_stats": live.stats(),
-        "users": auth.list_users(),
+        "live_stats": {
+            "live_children": 0,
+            "live_assessments": 0,
+            "visits": 0,
+            "audit_events": 0,
+        } if os.getenv("VERCEL") == "1" else live.stats(),
+        "users": [] if os.getenv("VERCEL") == "1" else auth.list_users(),
         "roles": auth.ROLES,
         "backup_ok": backup == "ok",
         "user_created": user_created,
