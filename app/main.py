@@ -234,6 +234,13 @@ async def require_login(request: Request, call_next):
     token, so both are exempt here and enforce their own rule.
     """
     path = request.url.path
+    if (os.getenv("OTSUPPORT_DEMO_READ_ONLY") == "1"
+            and request.method in auth.WRITE_METHODS):
+        return JSONResponse(
+            {"error": "This public demo is read-only."},
+            status_code=403,
+        )
+
     if auth.is_public(path) or path.startswith("/api/"):
         return await call_next(request)
 

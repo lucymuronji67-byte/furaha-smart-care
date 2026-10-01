@@ -123,6 +123,15 @@ def test_vercel_uses_native_fastapi_routing():
     assert (config_path.parent / "app" / "main.py").is_file()
 
 
+def test_demo_mode_rejects_state_changing_requests(client, monkeypatch):
+    monkeypatch.setenv("OTSUPPORT_DEMO_READ_ONLY", "1")
+
+    response = client.post("/api/score", json={})
+
+    assert response.status_code == 403
+    assert response.json() == {"error": "This public demo is read-only."}
+
+
 def test_postgres_sql_translates_sqlite_identity_and_parameters():
     statement = (
         "CREATE TABLE sample (id INTEGER PRIMARY KEY AUTOINCREMENT); "

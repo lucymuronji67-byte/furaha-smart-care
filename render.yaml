@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: furaha-smart-care-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: OTSUPPORT_DEMO_READ_ONLY
+        value: "1"
