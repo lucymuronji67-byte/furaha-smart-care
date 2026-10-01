@@ -684,6 +684,8 @@ def _monitoring_worklist() -> list[dict]:
     several clinical-history lookups per child, so reuse a short-lived
     snapshot rather than recomputing it for every page navigation.
     """
+    if os.getenv("VERCEL") == "1":
+        return []
     global _monitoring_cache
     now = time.monotonic()
     if _monitoring_cache and now - _monitoring_cache[0] < _MONITORING_CACHE_SECONDS:
