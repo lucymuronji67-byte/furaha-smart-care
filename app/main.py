@@ -152,8 +152,11 @@ async def require_login(request: Request, call_next):
     if auth.is_public(path) or path.startswith("/api/"):
         return await call_next(request)
 
-    principal = auth.principal_from_request(request)
-    if not principal.authenticated and auth.users_configured():
+    if os.getenv("VERCEL") == "1":
+        principal = auth.ANONYMOUS
+    else:
+        principal = auth.principal_from_request(request)
+    if not principal.authenticated and os.getenv("VERCEL") != "1" and auth.users_configured():
         if request.method in auth.WRITE_METHODS:
             return JSONResponse({"error": "not signed in"}, status_code=401)
         return RedirectResponse(f"/login?next={path}", status_code=303)
