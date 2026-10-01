@@ -328,9 +328,10 @@ See `docs/05-operations.md` for the full operational guide.
 
 ### Vercel deployment
 
-Set the Vercel project **Root Directory** to `ot-support/ot-support`. Vercel
-Functions do not provide durable local storage, so this deployment requires a
-managed PostgreSQL database; do not point a Vercel deployment at SQLite.
+Leave the Vercel project **Root Directory** blank so it uses the repository
+root; `app/`, `api/`, and `vercel.json` are located there. Vercel Functions do
+not provide durable local storage, so this deployment requires a managed
+PostgreSQL database; do not point a Vercel deployment at SQLite.
 
 Add these variables in the Vercel project settings for Production and Preview:
 
