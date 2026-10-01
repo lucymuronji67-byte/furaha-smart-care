@@ -345,29 +345,41 @@ def _inline(text: str) -> str:
 
 
 def base_context(request: Request) -> dict:
+    if os.getenv("VERCEL") == "1":
+        monitoring = {
+            "children_monitored": 0,
+            "activity_logs": 0,
+            "adl_checkins": 0,
+            "chart_drafts": 0,
+        }
+        live_stats = {
+            "live_children": 0,
+            "live_assessments": 0,
+            "visits": 0,
+            "audit_events": 0,
+        }
+        keys_configured = False
+        users_configured = False
+    else:
+        monitoring = db.stats()
+        live_stats = live.stats()
+        keys_configured = live.api_keys_configured()
+        users_configured = auth.users_configured()
+
     return {
         "request": request,
         "ready": state.ready,
         "source": SOURCE,
         "today": clock.today().isoformat(),
         "timezone": clock.describe(),
-        "monitoring": db.stats(),
-        "live_stats": live.stats(),
-        "keys_configured": live.api_keys_configured(),
+        "monitoring": monitoring,
+        "live_stats": live_stats,
+        "keys_configured": keys_configured,
         "principal": getattr(request.state, "principal", auth.ANONYMOUS),
-        "users_configured": auth.users_configured(),
+        "users_configured": users_configured,
         "languages": i18n.LANGUAGES,
         "flash": getattr(request.state, "flash", None),
     }
-
-def _normalise_phone_number(value: str) -> str:
-    digits = re.sub(r"\D+", "", str(value or ""))
-    if not digits:
-        return ""
-    if digits.startswith("00"):
-        digits = digits[2:]
-    return digits.lstrip("0") if len(digits) > 10 else digits
-
 
 def _monitoring_alert(child_id: str, snapshot: dict | None = None) -> dict:
     """
