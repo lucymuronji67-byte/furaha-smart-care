@@ -474,6 +474,7 @@ def base_context(request: Request) -> dict:
         "keys_configured": keys_configured,
         "principal": getattr(request.state, "principal", auth.ANONYMOUS),
         "users_configured": users_configured,
+        "demo_read_only": os.getenv("OTSUPPORT_DEMO_READ_ONLY") == "1",
         "languages": i18n.LANGUAGES,
         "flash": getattr(request.state, "flash", None),
     }

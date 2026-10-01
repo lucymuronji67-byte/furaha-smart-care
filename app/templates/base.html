@@ -483,7 +483,12 @@ body {
 </header>
 {% endif %}
 
-{% if not users_configured and request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+{% if demo_read_only and request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
+<div class="banner-danger" role="alert">
+  <strong>Public read-only demo.</strong>
+  Writes are disabled and this deployment contains no clinic records.
+</div>
+{% elif not users_configured and request.url.path != '/login' and not request.url.path.startswith('/checkin') %}
 <div class="banner-danger" role="alert">
   <strong>This application has no accounts and is open to anyone who can reach it.</strong>
   It holds children's clinical records. <a href="/settings#users">Create the first account</a>

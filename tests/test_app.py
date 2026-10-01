@@ -130,6 +130,7 @@ def test_demo_mode_rejects_state_changing_requests(client, monkeypatch):
 
     assert response.status_code == 403
     assert response.json() == {"error": "This public demo is read-only."}
+    assert "Public read-only demo." in client.get("/").text
 
 
 def test_postgres_sql_translates_sqlite_identity_and_parameters():
