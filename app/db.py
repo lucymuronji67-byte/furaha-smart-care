@@ -11,7 +11,6 @@ to a USB stick is an operational feature, not a compromise.
 """
 from __future__ import annotations
 
-import sqlite3
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -19,6 +18,7 @@ from typing import Any, Iterator
 
 from app.clock import days_since, stamp, today
 from app.paths import db_path
+from app import storage
 from otsupport import schema
 
 DB_PATH = db_path("monitoring.sqlite3")
@@ -81,15 +81,9 @@ DEPENDENCE_LABELS = {0: "Independent", 1: "With some help", 2: "Fully dependent"
 
 
 @contextmanager
-def connect(path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    try:
+def connect(path: Path = DB_PATH) -> Iterator[Any]:
+    with storage.connect(path) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def init_db(path: Path = DB_PATH) -> None:
@@ -97,7 +91,7 @@ def init_db(path: Path = DB_PATH) -> None:
         # Databases created before offline sync existed lack client_ref; add it
         # before the schema script tries to build a unique index on it.
         for table in ("activity_log", "adl_checkin"):
-            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            existing = storage.table_columns(conn, table)
             if existing and "client_ref" not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN client_ref TEXT")
         conn.executescript(SCHEMA)

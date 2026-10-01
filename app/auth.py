@@ -15,6 +15,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 from dataclasses import dataclass
@@ -154,6 +155,36 @@ def users_configured(path: Path = LIVE_DB) -> bool:
     return int(row["n"] or 0) > 0
 
 
+def user_count(path: Path = LIVE_DB) -> int:
+    init_db(path)
+    with connect(path) as conn:
+        row = conn.execute("SELECT COUNT(*) AS n FROM app_user").fetchone()
+    return int(row["n"] or 0)
+
+
+def bootstrap_admin(path: Path = LIVE_DB) -> bool:
+    """Create the first Vercel administrator from deployment variables."""
+    if user_count(path):
+        return False
+
+    username = os.getenv("OTSUPPORT_INITIAL_ADMIN_USERNAME", "").strip()
+    password = os.getenv("OTSUPPORT_INITIAL_ADMIN_PASSWORD", "")
+    if not username or not password:
+        raise RuntimeError(
+            "No accounts exist. Set OTSUPPORT_INITIAL_ADMIN_USERNAME and "
+            "OTSUPPORT_INITIAL_ADMIN_PASSWORD for the first deployment.")
+
+    try:
+        create_user(username, password, role="admin",
+                    display_name=os.getenv("OTSUPPORT_INITIAL_ADMIN_NAME", ""),
+                    actor="deployment-bootstrap", path=path)
+    except Exception:
+        if user_count(path):
+            return False
+        raise
+    return True
+
+
 def authenticate(username: str, password: str,
                  path: Path = LIVE_DB) -> dict[str, Any] | None:
     user = get_user(username, path)
@@ -173,12 +204,24 @@ def authenticate(username: str, password: str,
 # ---------------------------------------------------------------------------
 
 def _secret(path: Path = SECRET_FILE) -> bytes:
+    configured = os.getenv("OTSUPPORT_SESSION_SECRET", "").strip()
+    if configured:
+        return configured.encode("utf-8")
+    if os.getenv("VERCEL") == "1":
+        raise RuntimeError(
+            "Set OTSUPPORT_SESSION_SECRET in the Vercel project environment.")
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         return path.read_bytes()
     secret = secrets.token_bytes(48)
     path.write_bytes(secret)
     return secret
+
+
+def validate_session_secret() -> None:
+    secret = _secret()
+    if os.getenv("VERCEL") == "1" and len(secret) < 32:
+        raise RuntimeError("OTSUPPORT_SESSION_SECRET must be at least 32 bytes.")
 
 
 def _sign(payload: bytes) -> str:

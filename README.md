@@ -326,6 +326,32 @@ information is carried by colour alone.
 
 See `docs/05-operations.md` for the full operational guide.
 
+### Vercel deployment
+
+Set the Vercel project **Root Directory** to `ot-support/ot-support`. Vercel
+Functions do not provide durable local storage, so this deployment requires a
+managed PostgreSQL database; do not point a Vercel deployment at SQLite.
+
+Add these variables in the Vercel project settings for Production and Preview:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` or `POSTGRES_URL` | Managed PostgreSQL connection string |
+| `OTSUPPORT_SESSION_SECRET` | Stable random secret, at least 32 bytes |
+| `OTSUPPORT_INITIAL_ADMIN_USERNAME` | Username for the first administrator |
+| `OTSUPPORT_INITIAL_ADMIN_PASSWORD` | First administrator password, at least 8 characters |
+| `OTSUPPORT_MASTER_DATA_URL` | Private HTTPS URL for `furaha_v1_master.csv` |
+| `OTSUPPORT_ANALYSIS_DATA_URL` | Private HTTPS URL for `furaha_v1_analysis.parquet` |
+| `OTSUPPORT_DATA_TOKEN` | Optional bearer token for both private data URLs |
+| `OTSUPPORT_QUALITY_REPORT_URL` | Optional private HTTPS URL for the quality JSON |
+
+The database schema is initialized automatically. The initial administrator is
+created only when the database has no accounts; remove the initial password
+variable after the first successful deployment. Keep the master CSV and analysis
+parquet in private object storage: neither is committed to GitHub. The master
+CSV includes dates and clinical/free-text fields. The app fetches each configured
+asset over HTTPS during startup and limits each response to 32 MiB.
+
 ## Privacy and safeguards
 
 De-identification runs **before** anything else touches the data. Ten identifier

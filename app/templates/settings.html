@@ -121,9 +121,13 @@
       system is in use. Copying the file with the operating system while a write is
       in flight can produce a torn database.
     </p>
-    <form method="post" action="/settings/backup">
-      <button type="submit" data-busy-label="Backing up...">Back up now</button>
-    </form>
+    {% if backup_supported %}
+      <form method="post" action="/settings/backup">
+        <button type="submit" data-busy-label="Backing up...">Back up now</button>
+      </form>
+    {% else %}
+      <p class="small muted">Backups are managed by your PostgreSQL provider.</p>
+    {% endif %}
     {% if backups %}
     <div class="divider"></div>
     <div class="table-wrap">

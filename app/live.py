@@ -24,6 +24,7 @@ from typing import Any, Iterator
 
 from app.clock import days_since as _days_since, stamp, today
 from app.paths import db_path
+from app import storage
 from otsupport import schema
 
 # Redirectable so a test run can never write to a real clinic database.
@@ -140,26 +141,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_at         ON audit(at);
 
 
 @contextmanager
-def connect(path: Path = LIVE_DB) -> Iterator[sqlite3.Connection]:
-    """A connection configured for concurrent clinical use.
-
-    WAL lets readers proceed while a write is in flight, which is the normal
-    case here: a therapist browsing while a caregiver's phone syncs. Without a
-    busy timeout that combination raises "database is locked" rather than
-    waiting the few milliseconds the write actually takes.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    try:
+def connect(path: Path = LIVE_DB) -> Iterator[Any]:
+    with storage.connect(path, live=True) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 CONSENT_COLUMNS = {
@@ -187,8 +171,7 @@ def init_db(path: Path = LIVE_DB) -> None:
 
         # Child table migrations
         existing_child = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(child)")
+            name for name in storage.table_columns(conn, "child")
         }
 
         for column, definition in {
@@ -204,8 +187,7 @@ def init_db(path: Path = LIVE_DB) -> None:
 
         # Visit table migrations
         existing_visit = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(visit)")
+            name for name in storage.table_columns(conn, "visit")
         }
 
         for column, definition in VISIT_COLUMNS.items():
@@ -951,15 +933,11 @@ def erase_child(child_id: str, actor: str = "", path: Path = LIVE_DB,
             removed[table] = cur.rowcount
 
     if monitoring_path is not None:
-        conn = sqlite3.connect(monitoring_path, timeout=30.0)
-        try:
+        with storage.connect(monitoring_path) as conn:
             for table in ("activity_log", "adl_checkin", "home_programme"):
                 cur = conn.execute(f"DELETE FROM {table} WHERE child_id = ?",
                                    (child_id,))
                 removed[table] = cur.rowcount
-            conn.commit()
-        finally:
-            conn.close()
 
     log(actor, "child.erase", child_id,
         "rows=" + ",".join(f"{k}:{v}" for k, v in removed.items()), path=path)
@@ -976,6 +954,8 @@ def backup(destination: Path, path: Path = LIVE_DB, actor: str = "") -> Path:
     Uses SQLite's backup API rather than a file copy: copying a WAL database
     with `cp` while a write is in flight can produce a torn file.
     """
+    if storage.using_postgres():
+        raise RuntimeError("Use the managed PostgreSQL provider's backup controls.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     source = sqlite3.connect(path, timeout=30.0)
     target = sqlite3.connect(destination)

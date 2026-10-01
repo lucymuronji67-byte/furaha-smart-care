@@ -68,6 +68,37 @@ def test_unknown_role_is_refused(store):
         auth.create_user("jane", "longenough1", role="wizard", path=store)
 
 
+def test_bootstrap_admin_uses_deployment_environment(store, monkeypatch):
+    monkeypatch.setenv("OTSUPPORT_INITIAL_ADMIN_USERNAME", "clinic-admin")
+    monkeypatch.setenv("OTSUPPORT_INITIAL_ADMIN_PASSWORD", "a-long-test-password")
+    monkeypatch.setenv("OTSUPPORT_INITIAL_ADMIN_NAME", "Clinic Admin")
+
+    assert auth.bootstrap_admin(path=store) is True
+    assert auth.authenticate(
+        "clinic-admin", "a-long-test-password", path=store)["role"] == "admin"
+    assert auth.bootstrap_admin(path=store) is False
+
+
+def test_bootstrap_admin_refuses_public_first_claim(store, monkeypatch):
+    monkeypatch.delenv("OTSUPPORT_INITIAL_ADMIN_USERNAME", raising=False)
+    monkeypatch.delenv("OTSUPPORT_INITIAL_ADMIN_PASSWORD", raising=False)
+
+    with pytest.raises(RuntimeError, match="No accounts exist"):
+        auth.bootstrap_admin(path=store)
+
+
+def test_vercel_session_secret_must_be_stable_and_long(monkeypatch, tmp_path):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(auth, "SECRET_FILE", tmp_path / "secret")
+    monkeypatch.delenv("OTSUPPORT_SESSION_SECRET", raising=False)
+
+    with pytest.raises(RuntimeError, match="OTSUPPORT_SESSION_SECRET"):
+        auth.validate_session_secret()
+
+    monkeypatch.setenv("OTSUPPORT_SESSION_SECRET", "s" * 32)
+    auth.validate_session_secret()
+
+
 def test_authenticate_round_trip(store):
     auth.create_user("jane", "longenough1", role="admin", path=store)
     assert auth.authenticate("jane", "longenough1", path=store)["role"] == "admin"
@@ -417,6 +448,15 @@ def secured_client(anonymous_client):
 
 def test_pages_redirect_to_login_when_signed_out(secured_client):
     response = secured_client.get("/cohort", follow_redirects=False)
+    assert response.status_code == 303
+    assert "/login" in response.headers["location"]
+
+
+def test_vercel_pages_still_require_a_session(secured_client, monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+
+    response = secured_client.get("/cohort", follow_redirects=False)
+
     assert response.status_code == 303
     assert "/login" in response.headers["location"]
 

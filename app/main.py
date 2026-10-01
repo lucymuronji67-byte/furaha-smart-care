@@ -17,6 +17,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 import time
 import numpy as np
 import pandas as pd
@@ -31,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import (auth, charts, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
-                 live, triage)
+                 live, storage, triage)
 from otsupport import features as featmod  # noqa: E402
 from otsupport import pipeline, schema, targets as targets_mod  # noqa: E402
 from otsupport.adapter import list_adapters, suggest_mapping  # noqa: E402
@@ -48,6 +49,26 @@ SOURCE = "furaha_v1"
 # and accepts a new version.
 MASTER_DIR = ROOT / "data" / "master"
 MASTER_DATASET = MASTER_DIR / f"{SOURCE}_master.csv"
+PRIVATE_ASSET_LIMIT_BYTES = 32 * 1024 * 1024
+
+
+def _private_asset_bytes(setting: str) -> bytes | None:
+    url = os.getenv(setting, "").strip()
+    if not url:
+        return None
+    if not url.startswith("https://"):
+        raise ValueError(f"{setting} must use HTTPS")
+
+    headers = {}
+    token = os.getenv("OTSUPPORT_DATA_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, headers=headers)
+    with urlopen(request, timeout=15) as response:
+        content = response.read(PRIVATE_ASSET_LIMIT_BYTES + 1)
+    if len(content) > PRIVATE_ASSET_LIMIT_BYTES:
+        raise ValueError(f"{setting} exceeds the 32 MiB asset limit")
+    return content
 # FastAPI serves Swagger at /docs by default, which would shadow the
 # documentation tab. The OpenAPI UI is still available, just moved aside.
 app = FastAPI(title="OT Support", docs_url="/api-docs", redoc_url=None)
@@ -77,18 +98,30 @@ class State:
         analysis_path = ROOT / "data" / "processed" / f"{source}_analysis.parquet"
 
         try:
-            if master_path.exists():
+            master_bytes = _private_asset_bytes("OTSUPPORT_MASTER_DATA_URL")
+            if master_bytes is not None:
+                self.canonical = pd.read_csv(
+                    io.BytesIO(master_bytes),
+                    low_memory=False,
+                )
+            elif master_path.exists():
                 self.canonical = pd.read_csv(
                     master_path,
                     low_memory=False,
                 )
             else:
                 self.canonical = pd.DataFrame()
-        except Exception:
+        except Exception as exc:
+            if os.getenv("OTSUPPORT_MASTER_DATA_URL"):
+                print(f"Master dataset load failed: {type(exc).__name__}",
+                      file=sys.stderr)
             self.canonical = pd.DataFrame()
 
         try:
-            if analysis_path.exists():
+            analysis_bytes = _private_asset_bytes("OTSUPPORT_ANALYSIS_DATA_URL")
+            if analysis_bytes is not None:
+                self.analysis = pd.read_parquet(io.BytesIO(analysis_bytes))
+            elif analysis_path.exists():
                 self.analysis = pd.read_parquet(analysis_path)
             else:
                 self.analysis = pd.DataFrame()
@@ -97,9 +130,13 @@ class State:
 
         quality_path = ROOT / "reports" / f"quality_{source}.json"
         try:
-            self.quality = json.loads(
-                quality_path.read_text(encoding="utf-8")
-            )
+            quality_bytes = _private_asset_bytes("OTSUPPORT_QUALITY_REPORT_URL")
+            if quality_bytes is not None:
+                self.quality = json.loads(quality_bytes.decode("utf-8"))
+            else:
+                self.quality = json.loads(
+                    quality_path.read_text(encoding="utf-8")
+                )
         except (OSError, json.JSONDecodeError):
             self.quality = {}
 
@@ -112,18 +149,30 @@ class State:
 
 state = State()
 
-if os.getenv('VERCEL') != '1':
-    db.init_db()
-    live.init_db()
-    auth.init_db()
+if os.getenv("VERCEL") == "1" and not storage.database_url():
+    raise RuntimeError("Set DATABASE_URL or POSTGRES_URL to a managed PostgreSQL database.")
+
+db.init_db()
+live.init_db()
+auth.init_db()
+
+if os.getenv("VERCEL") == "1":
+    auth.validate_session_secret()
+    auth.bootstrap_admin()
 
 # Load the last accepted master dataset when the application starts.
 # Nothing is uploaded or recalculated just because the app was restarted.
-if MASTER_DATASET.exists():
+if MASTER_DATASET.exists() or os.getenv("OTSUPPORT_MASTER_DATA_URL"):
     try:
         state.load(SOURCE)
     except Exception:
         pass
+if os.getenv("VERCEL") == "1" and state.canonical.empty:
+    raise RuntimeError(
+        "Set OTSUPPORT_MASTER_DATA_URL to a private HTTPS master CSV asset.")
+if os.getenv("VERCEL") == "1" and state.analysis.empty:
+    raise RuntimeError(
+        "Set OTSUPPORT_ANALYSIS_DATA_URL to the private training parquet asset.")
 
 
 # ---------------------------------------------------------------------------
@@ -152,11 +201,8 @@ async def require_login(request: Request, call_next):
     if auth.is_public(path) or path.startswith("/api/"):
         return await call_next(request)
 
-    if os.getenv("VERCEL") == "1":
-        principal = auth.ANONYMOUS
-    else:
-        principal = auth.principal_from_request(request)
-    if not principal.authenticated and os.getenv("VERCEL") != "1" and auth.users_configured():
+    principal = auth.principal_from_request(request)
+    if not principal.authenticated and auth.users_configured():
         if request.method in auth.WRITE_METHODS:
             return JSONResponse({"error": "not signed in"}, status_code=401)
         return RedirectResponse(f"/login?next={path}", status_code=303)
@@ -345,26 +391,10 @@ def _inline(text: str) -> str:
 
 
 def base_context(request: Request) -> dict:
-    if os.getenv("VERCEL") == "1":
-        monitoring = {
-            "children_monitored": 0,
-            "activity_logs": 0,
-            "adl_checkins": 0,
-            "chart_drafts": 0,
-        }
-        live_stats = {
-            "live_children": 0,
-            "live_assessments": 0,
-            "visits": 0,
-            "audit_events": 0,
-        }
-        keys_configured = False
-        users_configured = False
-    else:
-        monitoring = db.stats()
-        live_stats = live.stats()
-        keys_configured = live.api_keys_configured()
-        users_configured = auth.users_configured()
+    monitoring = db.stats()
+    live_stats = live.stats()
+    keys_configured = live.api_keys_configured()
+    users_configured = auth.users_configured()
 
     return {
         "request": request,
@@ -380,6 +410,16 @@ def base_context(request: Request) -> dict:
         "languages": i18n.LANGUAGES,
         "flash": getattr(request.state, "flash", None),
     }
+
+
+def _normalise_phone_number(value: str) -> str:
+    digits = re.sub(r"\D+", "", str(value or ""))
+    if not digits:
+        return ""
+    if digits.startswith("00"):
+        digits = digits[2:]
+    return digits.lstrip("0") if len(digits) > 10 else digits
+
 
 def _monitoring_alert(child_id: str, snapshot: dict | None = None) -> dict:
     """
@@ -684,8 +724,6 @@ def _monitoring_worklist() -> list[dict]:
     several clinical-history lookups per child, so reuse a short-lived
     snapshot rather than recomputing it for every page navigation.
     """
-    if os.getenv("VERCEL") == "1":
-        return []
     global _monitoring_cache
     now = time.monotonic()
     if _monitoring_cache and now - _monitoring_cache[0] < _MONITORING_CACHE_SECONDS:
@@ -2398,25 +2436,21 @@ def settings(request: Request, new_key: str = "", audit_page: int = 1,
              backup: str = "", user_created: str = "", user_error: str = ""):
     context = base_context(request)
     per_page = 50
-    all_audit = [] if os.getenv("VERCEL") == "1" else live.recent_audit(2000)
+    all_audit = live.recent_audit(2000)
     pages = max(1, (len(all_audit) + per_page - 1) // per_page)
     audit_page = max(1, min(audit_page, pages))
     backups_dir = ROOT / "data" / "backups"
     context.update({
-        "api_keys": [] if os.getenv("VERCEL") == "1" else live.list_api_keys(),
-        "keys_configured": False if os.getenv("VERCEL") == "1" else live.api_keys_configured(),
+        "api_keys": live.list_api_keys(),
+        "keys_configured": live.api_keys_configured(),
         "new_key": new_key,
         "audit": all_audit[(audit_page - 1) * per_page: audit_page * per_page],
         "audit_page": audit_page,
         "audit_pages": pages,
-        "live_stats": {
-            "live_children": 0,
-            "live_assessments": 0,
-            "visits": 0,
-            "audit_events": 0,
-        } if os.getenv("VERCEL") == "1" else live.stats(),
-        "users": [] if os.getenv("VERCEL") == "1" else auth.list_users(),
+        "live_stats": live.stats(),
+        "users": auth.list_users(),
         "roles": auth.ROLES,
+        "backup_supported": not storage.using_postgres(),
         "backup_ok": backup == "ok",
         "user_created": user_created,
         "user_error": user_error,
@@ -2594,6 +2628,11 @@ def make_backup(request: Request):
     if principal is not None and not principal.is_admin:
         return flash.redirect("/settings", "Backup requires an admin account.",
                               "error")
+    if storage.using_postgres():
+        return flash.redirect(
+            "/settings",
+            "Use your PostgreSQL provider's backup controls for database backups.",
+            "warning")
     stamp = clock.now().strftime("%Y%m%d-%H%M%S")
     destination = ROOT / "data" / "backups" / f"live-{stamp}.sqlite3"
     live.backup(destination, actor=actor_of(request))
@@ -3218,6 +3257,7 @@ def reload_state():
 def health():
     return {"status": "ok", "data_loaded": state.ready,
             "models": state.scorer.available, "monitoring": db.stats()}
+
 
 
 
