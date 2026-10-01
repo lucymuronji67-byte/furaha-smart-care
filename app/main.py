@@ -64,7 +64,7 @@ def _private_asset_bytes(setting: str) -> bytes | None:
     token = os.getenv("OTSUPPORT_DATA_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, headers=headers)
+    request = Request(url, None, headers)
     with urlopen(request, timeout=15) as response:
         content = response.read(PRIVATE_ASSET_LIMIT_BYTES + 1)
     if len(content) > PRIVATE_ASSET_LIMIT_BYTES:
