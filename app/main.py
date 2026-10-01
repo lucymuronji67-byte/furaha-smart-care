@@ -12,6 +12,7 @@ from __future__ import annotations
 import shutil
 import os
 import json
+import html
 import re
 import sys
 from datetime import date, datetime
@@ -149,30 +150,50 @@ class State:
 
 state = State()
 
-if os.getenv("VERCEL") == "1" and not storage.database_url():
-    raise RuntimeError("Set DATABASE_URL or POSTGRES_URL to a managed PostgreSQL database.")
-
-db.init_db()
-live.init_db()
-auth.init_db()
-
-if os.getenv("VERCEL") == "1":
-    auth.validate_session_secret()
-    auth.bootstrap_admin()
+VERCEL_MODE = os.getenv("VERCEL") == "1"
+VERCEL_SETUP_ERRORS: list[str] = []
+if VERCEL_MODE:
+    if not storage.database_url():
+        VERCEL_SETUP_ERRORS.append(
+            "Set DATABASE_URL or POSTGRES_URL to a managed PostgreSQL database.")
+    try:
+        auth.validate_session_secret()
+    except RuntimeError as exc:
+        VERCEL_SETUP_ERRORS.append(str(exc))
+    if not os.getenv("OTSUPPORT_MASTER_DATA_URL"):
+        VERCEL_SETUP_ERRORS.append(
+            "Set OTSUPPORT_MASTER_DATA_URL to a private HTTPS master CSV asset.")
+    if not os.getenv("OTSUPPORT_ANALYSIS_DATA_URL"):
+        VERCEL_SETUP_ERRORS.append(
+            "Set OTSUPPORT_ANALYSIS_DATA_URL to the private training parquet asset.")
 
 # Load the last accepted master dataset when the application starts.
 # Nothing is uploaded or recalculated just because the app was restarted.
-if MASTER_DATASET.exists() or os.getenv("OTSUPPORT_MASTER_DATA_URL"):
+if not VERCEL_SETUP_ERRORS:
     try:
-        state.load(SOURCE)
-    except Exception:
-        pass
-if os.getenv("VERCEL") == "1" and state.canonical.empty:
-    raise RuntimeError(
-        "Set OTSUPPORT_MASTER_DATA_URL to a private HTTPS master CSV asset.")
-if os.getenv("VERCEL") == "1" and state.analysis.empty:
-    raise RuntimeError(
-        "Set OTSUPPORT_ANALYSIS_DATA_URL to the private training parquet asset.")
+        db.init_db()
+        live.init_db()
+        auth.init_db()
+        if VERCEL_MODE:
+            try:
+                auth.bootstrap_admin()
+            except RuntimeError as exc:
+                VERCEL_SETUP_ERRORS.append(str(exc))
+
+        if MASTER_DATASET.exists() or os.getenv("OTSUPPORT_MASTER_DATA_URL"):
+            state.load(SOURCE)
+        if VERCEL_MODE and state.canonical.empty:
+            VERCEL_SETUP_ERRORS.append(
+                "Check OTSUPPORT_MASTER_DATA_URL and private asset access.")
+        if VERCEL_MODE and state.analysis.empty:
+            VERCEL_SETUP_ERRORS.append(
+                "Check OTSUPPORT_ANALYSIS_DATA_URL and private asset access.")
+    except Exception as exc:
+        if not VERCEL_MODE:
+            raise
+        print(f"Vercel startup failed ({type(exc).__name__})", file=sys.stderr)
+        VERCEL_SETUP_ERRORS.append(
+            "Database initialization failed. Verify its connection URL and availability.")
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +234,30 @@ async def require_login(request: Request, call_next):
             {"error": f"role '{principal.role}' is read-only"}, status_code=403)
 
     request.state.principal = principal
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def deployment_setup_required(request: Request, call_next):
+    if VERCEL_SETUP_ERRORS:
+        issues = "".join(
+            f"<li>{html.escape(message)}</li>"
+            for message in VERCEL_SETUP_ERRORS
+        )
+        return HTMLResponse(
+            "<!doctype html><html lang='en'><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<title>Deployment setup required</title>"
+            "<main style='max-width:680px;margin:12vh auto;padding:32px;"
+            "font:16px/1.6 system-ui;color:#172b2d'>"
+            "<h1>Deployment setup required</h1>"
+            "<p>The app is online, but production storage or private data is "
+            "not configured. No clinical records will be written to temporary storage.</p>"
+            f"<ul>{issues}</ul>"
+            "<p>Set these values in the Vercel project settings, then redeploy.</p>"
+            "</main></html>",
+            status_code=503,
+        )
     return await call_next(request)
 
 

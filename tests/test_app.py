@@ -137,6 +137,19 @@ def test_postgres_sql_translates_sqlite_identity_and_parameters():
     )
 
 
+def test_missing_deployment_configuration_returns_actionable_503(client, monkeypatch):
+    monkeypatch.setattr(main, "VERCEL_SETUP_ERRORS", [
+        "Set DATABASE_URL or POSTGRES_URL to a managed PostgreSQL database."
+    ])
+
+    response = client.get("/", follow_redirects=False)
+
+    assert response.status_code == 503
+    assert "Deployment setup required" in response.text
+    assert "DATABASE_URL" in response.text
+    assert "temporary storage" in response.text
+
+
 def test_state_loads_master_from_private_https_asset(monkeypatch):
     from app import main as main_module
 
