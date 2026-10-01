@@ -115,14 +115,12 @@ def test_pages_render(client, path):
     assert client.get(path).status_code == 200
 
 
-def test_vercel_rewrites_all_routes_to_fastapi():
+def test_vercel_uses_native_fastapi_routing():
     config_path = Path(__file__).resolve().parent.parent / "vercel.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
-    assert config["rewrites"] == [{
-        "source": "/(.*)",
-        "destination": "/api",
-    }]
+    assert "rewrites" not in config
+    assert (config_path.parent / "app" / "main.py").is_file()
 
 
 def test_postgres_sql_translates_sqlite_identity_and_parameters():
