@@ -634,15 +634,15 @@ def activity_practice_report(
         "FROM therapy_plan p JOIN therapy_plan_activity a ON a.plan_id=p.id "
         "LEFT JOIN therapy_activity_practice r ON r.plan_id=p.id AND r.activity_id=a.id"
     )
-    params: list[Any] = [child_id]
-    filters = ["p.child_id=?"]
+    params: list[Any] = []
     if start:
-        filters.append("(r.id IS NULL OR r.performed_on>=?)")
+        query += " AND r.performed_on>=?"
         params.append(start)
     if end:
-        filters.append("(r.id IS NULL OR r.performed_on<=?)")
+        query += " AND r.performed_on<=?"
         params.append(end)
-    query += " WHERE " + " AND ".join(filters)
+    params.append(child_id)
+    query += " WHERE p.child_id=?"
     query += " GROUP BY p.id,a.id ORDER BY p.start_on DESC,p.id,a.sort_order,a.id"
     with live.connect(db_path) as conn:
         rows = [dict(row) for row in conn.execute(query, params)]
