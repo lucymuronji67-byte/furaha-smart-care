@@ -105,8 +105,9 @@ def run_due_schedules(now: datetime | None = None, path=None) -> dict:
         payload = analytics._report(str(item["report_key"]), start_on, end_on, path=db)
         with live.connect(db) as conn:
             cur = conn.execute(
-                "INSERT OR IGNORE INTO analytics_scheduled_report"
-                "(schedule_id,period_start,period_end,payload_json,created_at) VALUES(?,?,?,?,?)",
+                "INSERT INTO analytics_scheduled_report"
+                "(schedule_id,period_start,period_end,payload_json,created_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(schedule_id,period_start,period_end) DO NOTHING",
                 (schedule_id, start_on, end_on, json.dumps(payload, sort_keys=True), now.isoformat()))
             inserted = cur.rowcount > 0
             next_run = _next_run(cadence, datetime.fromisoformat(str(item["next_run_at"])))
