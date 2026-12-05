@@ -78,11 +78,11 @@ def test_transport_and_caregiver_followup_are_summarised(store):
 
 
 def test_invalid_child_dates_and_statuses_are_rejected(store):
-    path, _ = store
+    path, child = store
     with pytest.raises(ValueError, match="does not exist"):
         service.add_to_waitlist("unknown", "therapy", "2026-12-01", "admin", path=path)
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
-        service.record_transport("unknown", "not-a-date", "both", "driver", "admin", path=path)
+        service.record_transport(child, "not-a-date", "both", "driver", "admin", path=path)
     with pytest.raises(ValueError, match="status"):
         service.update_waitlist(1, "made-up", "admin", path=path)
 
