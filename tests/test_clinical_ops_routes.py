@@ -151,3 +151,21 @@ def test_appointment_status_can_be_updated_and_is_child_scoped(client):
     )
     assert rejected.status_code == 303
     assert clinical_ops.get_appointment(appointment_id)["status"] == "completed"
+
+
+def test_therapist_schedule_shows_appointments_and_filter(client):
+    child_id = _child()
+    start = (datetime.now() + timedelta(days=8)).replace(
+        second=0, microsecond=0
+    )
+    clinical_ops.schedule_appointment(
+        child_id, "Schedule View Therapist", start.isoformat(),
+        (start + timedelta(minutes=30)).isoformat(), "pytest",
+    )
+    response = client.get("/clinical-schedule")
+    assert response.status_code == 200
+    assert "Clinical schedule" in response.text
+    assert "Schedule View Therapist" in response.text
+    filtered = client.get("/clinical-schedule?therapist=No%20Such%20Therapist")
+    assert filtered.status_code == 200
+    assert "Schedule View Therapist" not in filtered.text
