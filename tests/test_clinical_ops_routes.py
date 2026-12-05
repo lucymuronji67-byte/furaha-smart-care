@@ -168,4 +168,6 @@ def test_therapist_schedule_shows_appointments_and_filter(client):
     assert "Schedule View Therapist" in response.text
     filtered = client.get("/clinical-schedule?therapist=No%20Such%20Therapist")
     assert filtered.status_code == 200
-    assert "Schedule View Therapist" not in filtered.text
+    assert "No appointments match this filter" in filtered.text
+    # The caseload summary is intentionally global, even when the appointment
+    # table is filtered to a single therapist.
