@@ -436,3 +436,40 @@ def test_invalid_reassessment_is_rejected_without_saving(client):
     assert response.status_code == 303
     assert response.headers["location"] == f"/reassessment/{child_id}"
     assert main.live.assessment_history(child_id) == []
+
+
+def test_reassessment_rejects_out_of_range_scores_before_child_updates(client):
+    child_id = main.live.register_child(
+        display_ref="RANGE-REASSESSMENT",
+        child_name="Range Reassessment",
+        actor="pytest",
+        date_of_birth="2020-01-01",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "date_of_birth": "2019-01-01",
+        "perf.gross_motor.sitting": "1.4",
+        "adl.feeding": "3",
+    }, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
+    # Invalid clinical input must not partially update the child record.
+    assert main.live.get_child(child_id)["date_of_birth"] == "2020-01-01"
+
+
+def test_reassessment_rejects_non_numeric_adl_without_server_error(client):
+    child_id = main.live.register_child(
+        display_ref="TEXT-ADL-REASSESSMENT",
+        child_name="Text ADL Reassessment",
+        actor="pytest",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "adl.feeding": "unknown",
+    }, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
