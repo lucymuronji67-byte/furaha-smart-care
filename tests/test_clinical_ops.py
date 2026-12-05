@@ -313,3 +313,67 @@ def test_home_programme_report_date_filter_keeps_unlogged_activities(store):
     assert len(report["activities"]) == 1
     assert report["activities"][0]["logged_entries"] == 0
     assert report["activities"][0]["completion_percent"] is None
+
+
+
+def test_practice_recording_route_is_child_scoped_and_visible_to_therapist(client):
+    """Exercise the authenticated HTTP path and the rendered child report."""
+    from app import live
+
+    child_id = live.register_child(display_ref="PRACTICE-ROUTE-1")
+    plan_id = ops.create_therapy_plan(
+        child_id, "Route test programme", "Practise functional reach",
+        "2026-12-01", "pytest-admin",
+        activities=[{
+            "activity": "Targeted reaching", "domain": "fine_motor",
+            "success_criteria": "Reaches five targets",
+        }],
+    )
+    activity_id = ops.get_therapy_plan(plan_id)["activities"][0]["id"]
+    endpoint = (
+        f"/live/{child_id}/clinical-plan/{plan_id}/activity/{activity_id}/practice"
+    )
+
+    response = client.post(endpoint, data={
+        "performed_on": "2026-12-04",
+        "status": "completed",
+        "repetitions": "5",
+        "duration_minutes": "12",
+        "assistance_level": "verbal cue",
+        "note": "Route-level test entry",
+    }, follow_redirects=False)
+
+    assert response.status_code in (302, 303)
+    assert response.headers["location"] == f"/live/{child_id}"
+    report = ops.activity_practice_report(child_id)
+    assert report["entry_count"] == 1
+    assert report["activities"][0]["completed"] == 1
+
+    page = client.get(f"/live/{child_id}")
+    assert page.status_code == 200
+    assert "Targeted reaching" in page.text
+    assert "Route test programme" in page.text
+    assert "Route-level test entry" not in page.text
+
+
+def test_practice_recording_route_rejects_cross_child_plan(client):
+    from app import live
+
+    child_id = live.register_child(display_ref="PRACTICE-ROUTE-2")
+    other_child_id = live.register_child(display_ref="PRACTICE-ROUTE-3")
+    plan_id = ops.create_therapy_plan(
+        other_child_id, "Other child programme", "Goal",
+        "2026-12-01", "pytest-admin",
+        activities=[{
+            "activity": "Other child activity", "domain": "play",
+            "success_criteria": "Criterion",
+        }],
+    )
+    activity_id = ops.get_therapy_plan(plan_id)["activities"][0]["id"]
+    response = client.post(
+        f"/live/{child_id}/clinical-plan/{plan_id}/activity/{activity_id}/practice",
+        data={"performed_on": "2026-12-04", "status": "completed"},
+        follow_redirects=False,
+    )
+    assert response.status_code in (302, 303)
+    assert ops.activity_practice_report(other_child_id)["entry_count"] == 0
