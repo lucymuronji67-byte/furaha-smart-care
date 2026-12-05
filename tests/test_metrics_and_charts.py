@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -242,7 +243,16 @@ def test_performance_page_unknown_model(client):
     "form=scatter&x=child.age_months&y=summary.overall_severity",
     "form=line&x=dx.adhd&agg=count",
 ])
-def test_explore_renders_each_form(client, query):
+def test_explore_renders_each_form(client, query, monkeypatch):
+    # The CI checkout has no private clinical dataset. Use a synthetic cohort
+    # so this test exercises chart generation rather than empty-data behaviour.
+    monkeypatch.setattr(main.state, "analysis", pd.DataFrame({
+        "child.age_months": [18, 24, 36, 48],
+        "perf.gross_motor.sitting": [0.2, 0.4, 0.6, 0.8],
+        "perf.fine_motor.grasp": [0.3, 0.5, 0.7, 0.9],
+        "dx.cerebral_palsy": [True, False, True, False],
+        "dx.adhd": [False, True, False, True],
+    }))
     response = client.get(f"/explore?{query}")
     assert response.status_code == 200
     assert "<svg" in response.text
