@@ -30,6 +30,24 @@ clinical_ops.init_db()
 The module uses the live database configured by `app.live` and therefore
 follows the existing SQLite/PostgreSQL storage configuration.
 
+## Therapist-facing screens
+
+Open a child's live record at `/live/{child_id}`. The Clinical operations
+section provides forms to:
+
+- Save a draft therapy plan with a goal, one structured activity, frequency,
+  duration and observable success criteria.
+- Record a dated numeric outcome observation with domain, measure and unit.
+- Book a therapy, assessment, reassessment, caregiver-training or review
+  appointment.
+
+The write routes validate that the child exists and use the signed-in
+principal as the recorder. Appointment booking rejects overlapping sessions
+for the same child or therapist. The child page displays that child's plans,
+observations, progress summaries and appointments. Plan status changes,
+appointment status updates and wider calendar views remain available through
+the service layer and can be added to the UI in a later increment.
+
 ## Therapy plans
 
 A plan starts in `draft` status. Each activity has a domain, weekly frequency,
@@ -39,7 +57,7 @@ session duration, home-practice flag and measurable success criteria.
 from app import clinical_ops
 
 plan_id = clinical_ops.create_therapy_plan(
-    child_id="OT-L...",
+    child_id="FCME-...",
     title="Functional play and grasp",
     goal="Increase participation in age-appropriate play tasks",
     start_on="2026-12-01",
@@ -69,7 +87,7 @@ never overwritten; the timeline preserves the source and recorder.
 
 ```python
 clinical_ops.record_observation(
-    child_id="OT-L...",
+    child_id="FCME-...",
     domain="fine_motor",
     measure="grasp_repetitions",
     value=7,
@@ -77,8 +95,8 @@ clinical_ops.record_observation(
     observed_on="2026-12-01",
     recorded_by="therapist-id",
 )
-summary = clinical_ops.child_progress_summary("OT-L...")
-timeline = clinical_ops.outcome_timeline("OT-L...", measure="grasp_repetitions")
+summary = clinical_ops.child_progress_summary("FCME-...")
+timeline = clinical_ops.outcome_timeline("FCME-...", measure="grasp_repetitions")
 ```
 
 The summary reports first and latest recorded values and their numeric
@@ -103,7 +121,7 @@ appointments do not block a future booking.
 
 ```python
 appointment_id = clinical_ops.schedule_appointment(
-    child_id="OT-L...",
+    child_id="FCME-...",
     therapist="therapist-id",
     starts_at="2026-12-10T09:00:00",
     ends_at="2026-12-10T10:00:00",
