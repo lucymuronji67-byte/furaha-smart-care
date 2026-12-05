@@ -159,3 +159,14 @@ The tests cover plan persistence and audit events, invalid plan input,
 assessment validation, append-only progress observations, scheduling conflicts,
 status updates, caseload summaries and CSV export. The full application test
 suite should also be run before release.
+
+
+## Schedule and status management
+
+Therapists can use the **Schedule** navigation page to review appointments
+over the next 30 days, filter by therapist, and see a scheduled caseload summary.
+The child record provides controls to change a therapy plan between draft, active,
+completed and archived, and an appointment between scheduled, completed,
+cancelled and no-show. Status routes verify that the selected plan or appointment
+belongs to the child in the URL before applying the change. These operational
+controls do not make clinical decisions or rank children by need.
