@@ -473,3 +473,15 @@ def test_reassessment_rejects_non_numeric_adl_without_server_error(client):
     assert response.status_code == 303
     assert response.headers["location"] == f"/reassessment/{child_id}"
     assert main.live.assessment_history(child_id) == []
+
+
+
+def test_assessment_form_parser_rejects_non_finite_numeric_input():
+    import pytest
+
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"perf.gross_motor.sitting": "NaN"})
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"adl.feeding": "inf"})
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"age_years": "NaN"})
