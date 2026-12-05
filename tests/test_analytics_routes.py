@@ -49,3 +49,26 @@ def test_report_endpoint_rejects_invalid_period(client):
         params={"start_on": "2026-12-31", "end_on": "2026-12-01"},
     )
     assert response.status_code == 422
+
+
+def test_admin_can_download_pdf_report(client):
+    response = client.get(
+        "/api/analytics/exports/clinical_activity/pdf",
+        params={"start_on": "2026-12-01", "end_on": "2026-12-31"},
+    )
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF")
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["x-content-sha256"]
+
+
+def test_admin_can_create_and_run_scheduled_report(client):
+    created = client.post(
+        "/api/analytics/schedules",
+        json={"report_key": "clinical_activity", "cadence": "weekly"},
+    )
+    assert created.status_code == 200
+    assert created.json()["cadence"] == "weekly"
+    listed = client.get("/api/analytics/schedules")
+    assert listed.status_code == 200
+    assert any(item["id"] == created.json()["id"] for item in listed.json()["items"])
