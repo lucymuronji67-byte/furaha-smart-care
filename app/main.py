@@ -1734,25 +1734,34 @@ def _payload_from_form(form) -> dict:
     age_years = form.get("age_years", "")
     if age_years:
         try:
-            row["child.age_months"] = float(age_years) * 12.0
-        except ValueError:
-            pass
+            age_months = float(age_years) * 12.0
+        except (TypeError, ValueError):
+            raise ValueError("age_years must be numeric.") from None
+        if not np.isfinite(age_months):
+            raise ValueError("age_years must be a finite number.")
+        row["child.age_months"] = age_months
     for domain, items in schema.PERFORMANCE_DOMAINS.items():
         for item in items:
             key = f"perf.{domain}.{item}"
             value = form.get(key, "")
             if value != "":
                 try:
-                    row[key] = float(value)
+                    number = float(value)
                 except (TypeError, ValueError):
-                    row[key] = value
+                    raise ValueError(f"{key} must be numeric.") from None
+                if not np.isfinite(number):
+                    raise ValueError(f"{key} must be a finite number.")
+                row[key] = number
     for domain in schema.ADL_DOMAINS:
         value = form.get(f"adl.{domain}", "")
         if value != "":
             try:
-                row[schema.adl_col(domain)] = float(value)
+                number = float(value)
             except (TypeError, ValueError):
-                row[schema.adl_col(domain)] = value
+                raise ValueError(f"adl.{domain} must be numeric.") from None
+            if not np.isfinite(number):
+                raise ValueError(f"adl.{domain} must be a finite number.")
+            row[schema.adl_col(domain)] = number
     for code in schema.DX_CODES:
         row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
     for name in schema.PROBLEM_FLAGS:
