@@ -106,5 +106,5 @@ def test_closure_rules_and_invalid_transitions(store):
         qa.set_audit_status(audit_id, "in_progress", "admin", path=path)
     with pytest.raises(ValueError, match="after audit closure"):
         qa.raise_finding(audit_id, "process", "low", "Late finding", "reviewer", path=path)
-    with pytest.raises(ValueError, match="closure"):
+    with pytest.raises(ValueError, match="does not exist"):
         qa.create_corrective_action(999, "Action", "owner", "2026-12-10", "admin", path=path)
