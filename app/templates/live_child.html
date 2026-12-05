@@ -376,6 +376,17 @@
   <div class="card">
     <h3>Therapy plans</h3>
     {% if clinical_plans %}
+    {% if clinical_practice_report.activities %}
+    <div class="small muted">{{ clinical_practice_report.entry_count }} practice entries recorded. {{ clinical_practice_report.interpretation }}</div>
+    <div class="table-wrap">
+      <table><thead><tr><th>Plan / activity</th><th>Logged</th><th>Completed</th><th>Partial</th><th>Skipped</th><th>Completed minutes</th></tr></thead><tbody>
+      {% for item in clinical_practice_report.activities %}
+        <tr><td class="small"><strong>{{ item.plan_title }}</strong><br>{{ item.activity }}</td><td>{{ item.logged_entries }}</td><td>{{ item.completed }}</td><td>{{ item.partial }}</td><td>{{ item.skipped }}</td><td>{{ item.completed_minutes }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+    
     <div class="table-wrap">
       <table>
         <thead><tr><th>Plan</th><th>Status</th><th>Review</th></tr></thead>
@@ -401,6 +412,25 @@
       </table>
     </div>
     {% else %}<div class="empty">No structured therapy plan recorded.</div>{% endif %}
+    {% for plan in clinical_plans %}
+      {% for activity in plan.activities %}
+        <div class="divider"></div>
+        <h4>{{ plan.title }} · {{ activity.activity }}</h4>
+        <p class="small muted">{{ activity.domain.replace('_',' ') }} · target {{ activity.frequency_per_week }}/week · {{ activity.duration_minutes }} minutes</p>
+        <form method="post" action="/live/{{ child_id }}/clinical-plan/{{ plan.id }}/activity/{{ activity.id }}/practice">
+          <div class="inline">
+            <div class="field"><label>Practice date</label><input type="date" name="performed_on" value="{{ today }}" required></div>
+            <div class="field"><label>Result</label><select name="status"><option value="completed">Completed</option><option value="partial">Partially completed</option><option value="skipped">Skipped</option></select></div>
+            <div class="field"><label>Repetitions</label><input type="number" name="repetitions" min="0" max="10000" step="1"></div>
+            <div class="field"><label>Minutes</label><input type="number" name="duration_minutes" min="0" max="480" step="1"></div>
+            <div class="field"><label>Assistance</label><input name="assistance_level" maxlength="80" placeholder="e.g. verbal prompts"></div>
+          </div>
+          <div class="field"><label>Practice note</label><input name="note" maxlength="2000"></div>
+          <button type="submit" class="small" data-busy-label="Recording...">Record practice</button>
+        </form>
+      {% endfor %}
+    {% endfor %}
+    
     <div class="divider"></div>
     <h3>Create a draft plan</h3>
     <form method="post" action="/live/{{ child_id }}/clinical-plan">
