@@ -65,6 +65,23 @@ CREATE TABLE IF NOT EXISTS clinical_observation (
     recorded_by TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS therapy_activity_practice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    activity_id INTEGER NOT NULL,
+    performed_on TEXT NOT NULL,
+    status TEXT NOT NULL,
+    repetitions INTEGER,
+    duration_minutes INTEGER,
+    assistance_level TEXT NOT NULL DEFAULT '',
+    note TEXT,
+    recorded_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(plan_id) REFERENCES therapy_plan(id),
+    FOREIGN KEY(activity_id) REFERENCES therapy_plan_activity(id)
+);
+CREATE INDEX IF NOT EXISTS idx_practice_activity_date
+    ON therapy_activity_practice(activity_id, performed_on);
 CREATE INDEX IF NOT EXISTS idx_plan_child_status ON therapy_plan(child_id, status);
 CREATE INDEX IF NOT EXISTS idx_appointment_therapist_time ON therapy_appointment(therapist, starts_at, ends_at);
 CREATE INDEX IF NOT EXISTS idx_appointment_child_time ON therapy_appointment(child_id, starts_at);
@@ -519,3 +536,138 @@ def export_outcomes_csv(child_id: str | None = None, path=None) -> str:
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
+
+
+
+PRACTICE_STATUSES = {"completed", "partial", "skipped"}
+
+
+def record_activity_practice(
+    plan_id: int, activity_id: int, performed_on: str, status: str,
+    recorded_by: str, repetitions: int | None = None,
+    duration_minutes: int | None = None, assistance_level: str = "",
+    note: str = "", path=None,
+) -> int:
+    """Append a dated home/clinic practice entry to an activity in its plan.
+
+    Entries are append-only. The plan/activity relationship is checked in the
+    same transaction as the insert, preventing cross-plan activity references.
+    """
+    db_path = path or live.LIVE_DB
+    actor = _required(recorded_by, "recorded_by", 120)
+    performed = _iso_date(performed_on, "performed_on")
+    if status not in PRACTICE_STATUSES:
+        raise ValueError("status must be completed, partial or skipped")
+
+    def optional_count(value, field, maximum):
+        if value is None or value == "":
+            return None
+        try:
+            number = int(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{field} must be a whole number") from None
+        if str(value).strip() not in (str(number), f"+{number}") and not isinstance(value, int):
+            raise ValueError(f"{field} must be a whole number")
+        if not 0 <= number <= maximum:
+            raise ValueError(f"{field} must be between 0 and {maximum}")
+        return number
+
+    reps = optional_count(repetitions, "repetitions", 10000)
+    duration = optional_count(duration_minutes, "duration_minutes", 480)
+    assistance = str(assistance_level or "").strip()
+    if len(assistance) > 80:
+        raise ValueError("assistance_level must be at most 80 characters")
+    clean_note = str(note or "").strip()
+    if len(clean_note) > 2000:
+        raise ValueError("note must be at most 2000 characters")
+    if status == "skipped" and (reps not in (None, 0) or duration not in (None, 0)):
+        raise ValueError("skipped practice cannot record repetitions or duration")
+
+    now = datetime.now().replace(microsecond=0).isoformat()
+    with live.connect(db_path) as conn:
+        relationship = conn.execute(
+            "SELECT p.child_id, a.activity FROM therapy_plan p "
+            "JOIN therapy_plan_activity a ON a.plan_id=p.id "
+            "WHERE p.id=? AND a.id=?",
+            (int(plan_id), int(activity_id)),
+        ).fetchone()
+        if relationship is None:
+            raise ValueError("activity does not belong to the specified plan")
+        cur = conn.execute(
+            "INSERT INTO therapy_activity_practice("
+            "plan_id,activity_id,performed_on,status,repetitions,duration_minutes,"
+            "assistance_level,note,recorded_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (int(plan_id), int(activity_id), performed, status, reps, duration,
+             assistance, clean_note, actor, now),
+        )
+        entry_id = int(cur.lastrowid)
+    live.log(actor, "therapy_activity.practice", relationship["child_id"],
+             f"practice_id={entry_id}; plan_id={plan_id}; activity_id={activity_id}; status={status}",
+             path=db_path)
+    return entry_id
+
+
+def activity_practice_report(
+    child_id: str, from_date: str | None = None,
+    to_date: str | None = None, path=None,
+) -> dict[str, Any]:
+    """Summarise recorded practice by plan/activity without imputing missing days.
+
+    Completion percentage uses completed entries divided by all logged entries.
+    It is a record-based measure, not proof of adherence on unrecorded days.
+    """
+    db_path = path or live.LIVE_DB
+    _child_exists(child_id, db_path)
+    start = _iso_date(from_date, "from_date") if from_date else None
+    end = _iso_date(to_date, "to_date") if to_date else None
+    if start and end and end < start:
+        raise ValueError("to_date cannot be earlier than from_date")
+    query = (
+        "SELECT p.id AS plan_id,p.title AS plan_title,a.id AS activity_id,"
+        "a.activity,a.domain,COUNT(r.id) AS logged_entries,"
+        "SUM(CASE WHEN r.status='completed' THEN 1 ELSE 0 END) AS completed,"
+        "SUM(CASE WHEN r.status='partial' THEN 1 ELSE 0 END) AS partial,"
+        "SUM(CASE WHEN r.status='skipped' THEN 1 ELSE 0 END) AS skipped,"
+        "SUM(CASE WHEN r.status='completed' THEN COALESCE(r.duration_minutes,0) ELSE 0 END) "
+        "AS completed_minutes "
+        "FROM therapy_plan p JOIN therapy_plan_activity a ON a.plan_id=p.id "
+        "LEFT JOIN therapy_activity_practice r ON r.plan_id=p.id AND r.activity_id=a.id"
+    )
+    params: list[Any] = [child_id]
+    filters = ["p.child_id=?"]
+    if start:
+        filters.append("(r.id IS NULL OR r.performed_on>=?)")
+        params.append(start)
+    if end:
+        filters.append("(r.id IS NULL OR r.performed_on<=?)")
+        params.append(end)
+    query += " WHERE " + " AND ".join(filters)
+    query += " GROUP BY p.id,a.id ORDER BY p.start_on DESC,p.id,a.sort_order,a.id"
+    with live.connect(db_path) as conn:
+        rows = [dict(row) for row in conn.execute(query, params)]
+        entries = conn.execute(
+            "SELECT COUNT(*) AS total FROM therapy_activity_practice r "
+            "JOIN therapy_plan p ON p.id=r.plan_id WHERE p.child_id=?"
+            + (" AND r.performed_on>=?" if start else "")
+            + (" AND r.performed_on<=?" if end else ""),
+            tuple([child_id] + ([start] if start else []) + ([end] if end else [])),
+        ).fetchone()["total"]
+    for row in rows:
+        total = int(row["logged_entries"] or 0)
+        row["completion_percent"] = round(
+            100 * int(row["completed"] or 0) / total, 1
+        ) if total else None
+        for key in ("completed", "partial", "skipped", "completed_minutes"):
+            row[key] = int(row[key] or 0)
+    return {
+        "child_id": child_id,
+        "from_date": start,
+        "to_date": end,
+        "entry_count": int(entries),
+        "activities": rows,
+        "interpretation": (
+            "Completion percentage is based only on logged practice entries. "
+            "Unrecorded days are unknown and are not counted as missed practice."
+        ),
+    }
