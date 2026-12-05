@@ -1586,7 +1586,21 @@ async def assess_submit(request: Request):
             "error",
         )
 
-    # Update the existing child's Date of Birth when it is edited during reassessment.
+    # Validate submitted clinical values before changing the child record,
+    # scoring the assessment, or persisting any part of the submission.
+    issues = clinical_ops.validate_assessment_payload(payload)
+    if issues:
+        detail = "; ".join(
+            f"{issue['field']}: {issue['message']}" for issue in issues[:5]
+        )
+        return flash.redirect(
+            f"/reassessment/{child_id}",
+            f"Assessment was not saved because {len(issues)} field(s) need correction.",
+            "warning",
+            detail=detail,
+        )
+
+    # Update the existing child's Date of Birth only after payload validation.
     date_of_birth = str(form.get("date_of_birth", "")).strip() or None
 
     if date_of_birth:
@@ -1595,15 +1609,10 @@ async def assess_submit(request: Request):
             date_of_birth=date_of_birth,
             actor=actor,
         )
-
-        # Refresh the child so age is calculated from the newly saved DOB.
         child = live.get_child(child_id)
 
     # Always calculate the current age from the child's stored DOB.
-    derived_age = _age_months_from_dob(
-        child.get("date_of_birth")
-    )
-
+    derived_age = _age_months_from_dob(child.get("date_of_birth"))
     if derived_age is not None:
         payload["child.age_months"] = derived_age
 
@@ -1736,14 +1745,14 @@ def _payload_from_form(form) -> dict:
                 try:
                     row[key] = float(value)
                 except (TypeError, ValueError):
-                    raise ValueError(f"{key} must be numeric.") from None
+                    row[key] = value
     for domain in schema.ADL_DOMAINS:
         value = form.get(f"adl.{domain}", "")
         if value != "":
             try:
                 row[schema.adl_col(domain)] = float(value)
             except (TypeError, ValueError):
-                raise ValueError(f"adl.{domain} must be numeric.") from None
+                row[schema.adl_col(domain)] = value
     for code in schema.DX_CODES:
         row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
     for name in schema.PROBLEM_FLAGS:
