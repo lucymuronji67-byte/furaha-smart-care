@@ -1985,6 +1985,7 @@ def live_child(request: Request, child_id: str):
         "feedback": live.feedback_for_assessment(latest["id"]) if latest else {},
         "outcomes": live.outcomes_for_child(child_id),
         "clinical_plans": clinical_ops.list_therapy_plans(child_id),
+        "clinical_domains": sorted(clinical_ops.DOMAINS),
         "clinical_observations": clinical_ops.outcome_timeline(child_id),
         "clinical_progress": clinical_ops.child_progress_summary(child_id),
         "clinical_appointments": clinical_ops.list_appointments(
