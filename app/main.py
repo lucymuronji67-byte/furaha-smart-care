@@ -1238,14 +1238,16 @@ def cohort(
             for column in schema.all_dx_columns()
             if column in record.index and bool(record[column])
         ]
+        age_months = _clean(record.get("child.age_months"))
+        severity = _clean(record.get("_severity"))
         rows.append({
-
             "id": child_id,
             "name": name,
-            "age": child.get("age"),
-            "age_months": None,
-            "severity": child.get("severity"),
-            "dx": [child.get("diagnosis")] if child.get("diagnosis") else [],
+            "age": (round(float(age_months) / 12, 1)
+                    if age_months is not None else None),
+            "age_months": age_months,
+            "severity": severity,
+            "dx": diagnoses,
             "quarantined": False,
             "referral": None,
             "url": f"/live/{child_id}",
