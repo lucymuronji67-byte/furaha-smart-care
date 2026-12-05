@@ -33,5 +33,5 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q app otsupport scripts
 
-      - name: Run test suite
-        run: python -m pytest -q
+      - name: Run canonical root test suite
+        run: python -m pytest -q tests
