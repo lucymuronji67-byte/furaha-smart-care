@@ -383,7 +383,17 @@
         {% for plan in clinical_plans %}
           <tr>
             <td><strong>{{ plan.title }}</strong><div class="small muted">{{ plan.goal }}</div></td>
-            <td><span class="badge neutral">{{ plan.status }}</span></td>
+            <td>
+              <span class="badge neutral">{{ plan.status }}</span>
+              <form method="post" action="/live/{{ child_id }}/clinical-plan/{{ plan.id }}/status" class="inline">
+                <select name="status" aria-label="Update plan status">
+                  {% for status in ['draft','active','completed','archived'] %}
+                    <option value="{{ status }}" {% if plan.status == status %}selected{% endif %}>{{ status.replace('_',' ') }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit" class="small">Update</button>
+              </form>
+            </td>
             <td class="small">{{ plan.review_on or 'Not set' }}</td>
           </tr>
         {% endfor %}
@@ -462,7 +472,17 @@
   <div class="table-wrap">
     <table><thead><tr><th>When</th><th>Therapist</th><th>Type</th><th>Status</th></tr></thead><tbody>
     {% for appointment in clinical_appointments %}
-      <tr><td class="small mono">{{ appointment.starts_at }}</td><td class="small">{{ appointment.therapist }}</td><td class="small">{{ appointment.appointment_type.replace('_',' ') }}</td><td><span class="badge neutral">{{ appointment.status }}</span></td></tr>
+      <tr><td class="small mono">{{ appointment.starts_at }}</td><td class="small">{{ appointment.therapist }}</td><td class="small">{{ appointment.appointment_type.replace('_',' ') }}</td><td>
+        <span class="badge neutral">{{ appointment.status }}</span>
+        <form method="post" action="/live/{{ child_id }}/appointment/{{ appointment.id }}/status" class="inline">
+          <select name="status" aria-label="Update appointment status">
+            {% for status in ['scheduled','completed','cancelled','no_show'] %}
+              <option value="{{ status }}" {% if appointment.status == status %}selected{% endif %}>{{ status.replace('_',' ') }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="small">Update</button>
+        </form>
+      </td></tr>
     {% endfor %}
     </tbody></table>
   </div>
