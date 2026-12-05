@@ -168,13 +168,20 @@ def test_assessment_validator_allows_missing_nan_but_rejects_non_finite_values()
         "adl.feeding": float("nan"),
         "child.age_months": float("nan"),
     }) == []
-    for value in (float("inf"), float("-inf"), float("nan")):
+    for value in (float("inf"), float("-inf")):
         issues = ops.validate_assessment_payload({
             "perf.gross_motor.sitting": value,
             "adl.feeding": value,
             "child.age_months": value,
         })
         assert {issue["code"] for issue in issues} == {"range", "adl_range", "age_range"}
+    # NaN is the canonical representation for an unrecorded field. The form
+    # parser separately rejects an explicitly submitted "NaN" string.
+    assert ops.validate_assessment_payload({
+        "perf.gross_motor.sitting": float("nan"),
+        "adl.feeding": float("nan"),
+        "child.age_months": float("nan"),
+    }) == []
     assert ops.validate_assessment_payload({
         "perf.gross_motor.sitting": 1.01,
         "adl.feeding": 1.5,
