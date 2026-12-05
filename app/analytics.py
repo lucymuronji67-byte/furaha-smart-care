@@ -145,3 +145,53 @@ def init_db(path=None) -> None:
         )""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_analytics_export_actor "
                      "ON analytics_export_audit(actor,created_at)")
+
+
+def export_aggregate_report_pdf(report_key: str, start_on: str, end_on: str,
+                                actor: str, role: str, path=None) -> dict:
+    """Render an allow-listed aggregate report as an audited PDF."""
+    actor, role = _authorize(actor, role)
+    payload = _report(str(report_key or "").strip(), start_on, end_on, path=path)
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    except ImportError as exc:
+        raise RuntimeError("PDF export dependency is not installed") from exc
+
+    rows = [["Metric", "Value"]] + [[key, value] for key, value in _rows(payload)]
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter, title=f"{report_key} aggregate report")
+    styles = getSampleStyleSheet()
+    story = [Paragraph("Furaha SmartCare — Aggregate Report", styles["Title"]),
+             Paragraph(f"Report: {report_key}", styles["Heading2"]),
+             Paragraph(f"Period: {payload['period']['start_on']} to {payload['period']['end_on']}",
+                       styles["BodyText"]), Spacer(1, 12)]
+    table = Table(rows, colWidths=[300, 190], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef2")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172b3a")),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#b8c3cc")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(table)
+    doc.build(story)
+    content = buffer.getvalue()
+    digest = hashlib.sha256(content).hexdigest()
+    db, now = path or live.LIVE_DB, datetime.now().replace(microsecond=0).isoformat()
+    with live.connect(db) as conn:
+        cur = conn.execute(
+            """INSERT INTO analytics_export_audit
+               (report_key,start_on,end_on,actor,role,row_count,sha256,created_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (report_key, payload["period"]["start_on"], payload["period"]["end_on"],
+             actor, role, len(rows) - 1, digest, now))
+        export_id = int(cur.lastrowid)
+    live.log(actor, "analytics.report.export.pdf", f"export:{export_id}",
+             f"{report_key} rows={len(rows)-1} sha256={digest}", path=db)
+    return {"export_id": export_id, "filename": f"{report_key}_{start_on}_{end_on}.pdf",
+            "content": content, "content_type": "application/pdf",
+            "row_count": len(rows) - 1, "sha256": digest}
