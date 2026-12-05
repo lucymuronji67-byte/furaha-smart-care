@@ -1971,7 +1971,10 @@ def assessment_detail(request: Request, child_id: str, assessment_id: int):
 
 
 @app.get("/live/{child_id}", response_class=HTMLResponse)
-def live_child(request: Request, child_id: str):
+def live_child(
+    request: Request, child_id: str,
+    from_date: str = "", to_date: str = "",
+):
     context = base_context(request)
     child = live.get_child(child_id)
     if child is None:
@@ -1979,6 +1982,15 @@ def live_child(request: Request, child_id: str):
         return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
 
     live.log(actor_of(request), "child.view", child_id)
+    clinical_report_error = None
+    try:
+        clinical_report = clinical_ops.longitudinal_progress_report(
+            child_id, from_date=from_date or None, to_date=to_date or None,
+        )
+    except ValueError as exc:
+        clinical_report_error = str(exc)
+        clinical_report = clinical_ops.longitudinal_progress_report(child_id)
+
     latest = live.latest_assessment(child_id)
     history = live.assessment_history(child_id)
     payload = (latest or {}).get("payload", {})
@@ -2037,6 +2049,8 @@ def live_child(request: Request, child_id: str):
         "clinical_domains": sorted(clinical_ops.DOMAINS),
         "clinical_observations": clinical_ops.outcome_timeline(child_id),
         "clinical_progress": clinical_ops.child_progress_summary(child_id),
+        "clinical_report": clinical_report,
+        "clinical_report_error": clinical_report_error,
         "clinical_appointments": clinical_ops.list_appointments(
             datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
             "2100-01-01T00:00:00", child_id=child_id,
