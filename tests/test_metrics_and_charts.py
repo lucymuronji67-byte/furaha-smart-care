@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import charts, db  # noqa: E402
+from app import charts, db, main  # noqa: E402
 from otsupport import models  # noqa: E402
 
 
