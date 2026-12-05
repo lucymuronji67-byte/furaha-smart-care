@@ -13,6 +13,7 @@ import shutil
 import os
 import json
 import html
+import hmac
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -2904,6 +2905,26 @@ def api_analytics_quality_history(request: Request, limit: int = 30):
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
     return {"items": items, "count": len(items)}
+
+
+@app.get("/api/cron/analytics")
+def api_cron_analytics(request: Request):
+    """Vercel Cron entry point; requires CRON_SECRET and never accepts user data."""
+    configured_secret = os.getenv("CRON_SECRET", "").strip()
+    supplied = request.headers.get("authorization", "")
+    expected = f"Bearer {configured_secret}"
+    if not configured_secret:
+        return JSONResponse({"error": "scheduled task secret is not configured"}, status_code=503)
+    if not hmac.compare_digest(supplied, expected):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        result = report_scheduler.run_due_schedules()
+    except Exception:
+        # Avoid returning database or clinical implementation details to the caller.
+        live.log("system", "analytics.cron.failed", "", "scheduled analytics run failed")
+        return JSONResponse({"error": "scheduled analytics run failed"}, status_code=500)
+    return {"status": "completed", "generated_count": len(result["generated"]),
+            "quality_issue_count": result["quality_issue_count"]}
 
 
 # ---------------------------------------------------------------------------
