@@ -225,7 +225,7 @@ def record_observation(
     actor = _required(recorded_by, "recorded_by", 120)
     observed = _iso_date(observed_on, "observed_on")
     number = float(value)
-    if not (-1_000_000 <= number <= 1_000_000):
+    if not isfinite(number) or not (-1_000_000 <= number <= 1_000_000):
         raise ValueError("value is outside the supported numeric range")
     unit = str(unit or "").strip()[:40]
     source = _required(source, "source", 40)
@@ -422,6 +422,84 @@ def child_progress_summary(child_id: str, path=None) -> dict[str, Any]:
         }
     return {"child_id": child_id, "measures": measures,
             "observation_count": len(timeline)}
+
+
+
+def longitudinal_progress_report(
+    child_id: str, from_date: str | None = None,
+    to_date: str | None = None, path=None,
+) -> dict[str, Any]:
+    """Return date-bounded, unit-safe measure trajectories for clinician review.
+
+    Series are grouped by domain, measure and unit so unlike measurements are
+    never combined. Numeric change is descriptive only; its clinical meaning
+    depends on the measure's scoring direction and context.
+    """
+    db_path = path or live.LIVE_DB
+    _child_exists(child_id, db_path)
+    start = _iso_date(from_date, "from_date") if from_date else None
+    end = _iso_date(to_date, "to_date") if to_date else None
+    if start and end and end < start:
+        raise ValueError("to_date cannot be earlier than from_date")
+
+    query = "SELECT * FROM clinical_observation WHERE child_id=?"
+    params: list[Any] = [child_id]
+    if start:
+        query += " AND observed_on>=?"
+        params.append(start)
+    if end:
+        query += " AND observed_on<=?"
+        params.append(end)
+    query += " ORDER BY observed_on,id"
+    with live.connect(db_path) as conn:
+        rows = [dict(row) for row in conn.execute(query, params)]
+
+    grouped: dict[tuple[str, str, str], list[dict]] = {}
+    for row in rows:
+        key = (row["domain"], row["measure"], row["unit"])
+        grouped.setdefault(key, []).append(row)
+
+    series = []
+    for (domain, measure, unit), values in grouped.items():
+        numbers = [float(item["value"]) for item in values]
+        first, latest = values[0], values[-1]
+        first_day = date.fromisoformat(first["observed_on"])
+        latest_day = date.fromisoformat(latest["observed_on"])
+        series.append({
+            "domain": domain,
+            "measure": measure,
+            "unit": unit,
+            "observation_count": len(values),
+            "first_value": numbers[0],
+            "first_date": first["observed_on"],
+            "latest_value": numbers[-1],
+            "latest_date": latest["observed_on"],
+            "numeric_change": round(numbers[-1] - numbers[0], 4),
+            "minimum": min(numbers),
+            "maximum": max(numbers),
+            "mean": round(sum(numbers) / len(numbers), 4),
+            "elapsed_days": (latest_day - first_day).days,
+            "observations": [{
+                "id": item["id"],
+                "observed_on": item["observed_on"],
+                "value": item["value"],
+                "source": item["source"],
+                "recorded_by": item["recorded_by"],
+            } for item in values],
+        })
+    series.sort(key=lambda item: (item["domain"], item["measure"], item["unit"]))
+    return {
+        "child_id": child_id,
+        "from_date": start,
+        "to_date": end,
+        "observation_count": len(rows),
+        "series_count": len(series),
+        "series": series,
+        "interpretation": (
+            "Numeric changes are descriptive. They do not indicate improvement "
+            "or deterioration without measure-specific clinical interpretation."
+        ),
+    }
 
 
 def export_outcomes_csv(child_id: str | None = None, path=None) -> str:
