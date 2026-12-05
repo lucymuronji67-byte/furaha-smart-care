@@ -15,7 +15,7 @@ import json
 import html
 import re
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request as URLRequest, urlopen
@@ -2113,6 +2113,26 @@ def set_clinical_appointment_status(
     except (TypeError, ValueError) as exc:
         return flash.redirect(f"/live/{child_id}", f"Appointment status not changed: {exc}", "warning")
     return flash.redirect(f"/live/{child_id}", f"Appointment status changed to {status}.")
+
+
+@app.get("/clinical-schedule", response_class=HTMLResponse)
+def clinical_schedule(request: Request, therapist: str = ""):
+    """Therapist-facing schedule for the next 30 days."""
+    start = datetime.now().replace(second=0, microsecond=0)
+    end = start + timedelta(days=30)
+    appointments = clinical_ops.list_appointments(
+        start.isoformat(), end.isoformat(),
+        therapist=therapist.strip() or None,
+    )
+    context = base_context(request)
+    context.update({
+        "appointments": appointments,
+        "caseload": clinical_ops.caseload_summary(),
+        "therapist_filter": therapist.strip(),
+        "window_start": start.date().isoformat(),
+        "window_end": end.date().isoformat(),
+    })
+    return templates.TemplateResponse(request, "clinical_schedule.html", context)
 
 
 @app.get("/checkin/{token}", response_class=HTMLResponse)
