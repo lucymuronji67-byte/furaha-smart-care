@@ -2751,6 +2751,87 @@ def api_triage(request: Request, band: str = ""):
 
 
 # ---------------------------------------------------------------------------
+# Routes - authenticated aggregate analytics
+# ---------------------------------------------------------------------------
+
+def _analytics_principal(request: Request):
+    """Require an active signed-in clinic account for analytics endpoints."""
+    if not auth.users_configured():
+        return None, JSONResponse(
+            {"error": "analytics requires configured user accounts"}, status_code=503)
+    principal = auth.principal_from_request(request)
+    if not principal.authenticated:
+        return None, JSONResponse({"error": "not signed in"}, status_code=401)
+    if principal.role not in {"admin", "therapist"}:
+        return None, JSONResponse({"error": "role is not permitted"}, status_code=403)
+    return principal, None
+
+
+@app.get("/api/analytics/quality")
+def api_analytics_quality(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    result = analytics.data_quality_summary()
+    live.log(principal.username, "analytics.quality.read", "",
+             "aggregate quality counts")
+    return result
+
+
+@app.get("/api/analytics/reports/{report_key}")
+def api_analytics_report(request: Request, report_key: str,
+                         start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        if report_key == "clinical_activity":
+            result = reporting.clinical_activity_report(start_on, end_on)
+        elif report_key == "quality_safeguarding":
+            result = reporting.quality_safeguarding_report(start_on, end_on)
+        else:
+            return JSONResponse({"error": "unsupported report"}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "analytics.report.read", report_key,
+             f"{start_on} to {end_on}")
+    return result
+
+
+@app.get("/api/analytics/exports/{report_key}")
+def api_analytics_export(request: Request, report_key: str,
+                         start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = analytics.export_aggregate_report(
+            report_key, start_on, end_on, principal.username, principal.role)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return StreamingResponse(
+        iter([result["content"]]), media_type=result["content_type"],
+        headers={"Content-Disposition": f'attachment; filename="{result["filename"]}"',
+                 "X-Export-ID": str(result["export_id"]),
+                 "X-Content-SHA256": result["sha256"]})
+
+
+@app.get("/api/analytics/exports")
+def api_analytics_export_audit(request: Request, limit: int = 50):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        rows = analytics.list_export_audit(
+            principal.username, principal.role, limit=limit)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": rows, "count": len(rows)}
+
+
+# ---------------------------------------------------------------------------
 # Routes - settings and audit
 # ---------------------------------------------------------------------------
 
