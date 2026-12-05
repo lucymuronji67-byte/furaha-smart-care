@@ -249,16 +249,22 @@ def validate_assessment_payload(payload: dict[str, Any]) -> list[dict[str, str]]
     if not isinstance(payload, dict):
         return [{"field": "$", "code": "type", "message": "Assessment must be an object."}]
     for key, value in payload.items():
-        if key.startswith("perf.") or key.startswith("adl."):
-            if value in (None, ""):
-                continue
+        if key.startswith("perf.") and value not in (None, ""):
             try:
                 number = float(value)
             except (TypeError, ValueError):
-                issues.append({"field": key, "code": "numeric", "message": "Expected a numeric score."})
+                issues.append({"field": key, "code": "numeric", "message": "Expected a numeric severity score."})
                 continue
             if not 0 <= number <= 1:
                 issues.append({"field": key, "code": "range", "message": "Severity score must be between 0 and 1."})
+        elif key.startswith("adl.") and value not in (None, ""):
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                issues.append({"field": key, "code": "numeric", "message": "Expected an ADL dependence level of 0, 1 or 2."})
+                continue
+            if number not in (0, 1, 2):
+                issues.append({"field": key, "code": "adl_range", "message": "ADL dependence must be 0 (independent), 1 (partial) or 2 (dependent)."})
         elif key == "child.age_months" and value not in (None, ""):
             try:
                 age = float(value)
