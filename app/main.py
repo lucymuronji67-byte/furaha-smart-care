@@ -1577,7 +1577,14 @@ async def assess_submit(request: Request):
 
     actor = actor_of(request)
 
-    payload = _payload_from_form(form)
+    try:
+        payload = _validated_payload_from_form(form)
+    except ValueError as exc:
+        return flash.redirect(
+            f"/reassessment/{child_id}",
+            str(exc),
+            "error",
+        )
 
     # Update the existing child's Date of Birth when it is edited during reassessment.
     date_of_birth = str(form.get("date_of_birth", "")).strip() or None
@@ -1726,11 +1733,17 @@ def _payload_from_form(form) -> dict:
             key = f"perf.{domain}.{item}"
             value = form.get(key, "")
             if value != "":
-                row[key] = float(value)
+                try:
+                    row[key] = float(value)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{key} must be numeric.") from None
     for domain in schema.ADL_DOMAINS:
         value = form.get(f"adl.{domain}", "")
         if value != "":
-            row[schema.adl_col(domain)] = float(value)
+            try:
+                row[schema.adl_col(domain)] = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"adl.{domain} must be numeric.") from None
     for code in schema.DX_CODES:
         row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
     for name in schema.PROBLEM_FLAGS:
@@ -1739,6 +1752,20 @@ def _payload_from_form(form) -> dict:
         if form.get(key):
             row[key] = form.get(key)
     return row
+
+
+def _validated_payload_from_form(form) -> dict:
+    """Parse and validate before any child or assessment data is written."""
+    payload = _payload_from_form(form)
+    issues = clinical_ops.validate_assessment_payload(payload)
+    if issues:
+        summary = "; ".join(
+            f"{issue['field']}: {issue['message']}" for issue in issues[:3]
+        )
+        if len(issues) > 3:
+            summary += f"; and {len(issues) - 3} more issue(s)"
+        raise ValueError(summary)
+    return payload
 
 
 def _score_payload(payload: dict) -> list:
@@ -1818,6 +1845,11 @@ async def intake_submit(request: Request):
     form = await request.form()
     actor = actor_of(request)
 
+    try:
+        payload = _validated_payload_from_form(form)
+    except ValueError as exc:
+        return flash.redirect("/intake", str(exc), "error")
+
     child_id = live.register_child(
         display_ref=str(form.get("display_ref", "")).strip(),
         child_name=str(form.get("child_name", "")).strip(),
@@ -1837,7 +1869,6 @@ async def intake_submit(request: Request):
         actor=actor,
     )
 
-    payload = _payload_from_form(form)
     derived_age = _age_months_from_dob(
         str(form.get("date_of_birth", ""))
     )
