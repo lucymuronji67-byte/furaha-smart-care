@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS safeguarding_case (
     closure_summary TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    FOREIGN KEY(child_id) REFERENCES children(id)
+    FOREIGN KEY(child_id) REFERENCES child(child_id)
 );
 CREATE TABLE IF NOT EXISTS safeguarding_action (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
