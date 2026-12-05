@@ -343,7 +343,10 @@ def update_appointment_status(appointment_id: int, status: str, actor: str, path
     return True
 
 
-def list_appointments(from_at: str, to_at: str, therapist: str | None = None, path=None) -> list[dict]:
+def list_appointments(
+    from_at: str, to_at: str, therapist: str | None = None,
+    path=None, child_id: str | None = None,
+) -> list[dict]:
     db_path = path or live.LIVE_DB
     start, end = datetime.fromisoformat(from_at), datetime.fromisoformat(to_at)
     if end <= start:
@@ -353,6 +356,9 @@ def list_appointments(from_at: str, to_at: str, therapist: str | None = None, pa
     if therapist:
         query += " AND therapist=?"
         params.append(therapist)
+    if child_id:
+        query += " AND child_id=?"
+        params.append(child_id)
     query += " ORDER BY starts_at"
     with live.connect(db_path) as conn:
         return [dict(r) for r in conn.execute(query, params)]
