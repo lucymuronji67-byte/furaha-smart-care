@@ -101,3 +101,53 @@ def test_appointment_booking_rejects_overlapping_child_sessions(client):
         child_id=child_id,
     )
     assert len(appointments) == 1
+
+
+def test_plan_status_can_be_updated_and_is_child_scoped(client):
+    child_id = _child()
+    other_child_id = live.register_child(
+        display_ref="OPS-OTHER", child_name="Other Test Child", actor="pytest"
+    )
+    plan_id = clinical_ops.create_therapy_plan(
+        child_id, "Mobility", "Improve transfers", "2026-12-05", "pytest"
+    )
+    updated = client.post(
+        f"/live/{child_id}/clinical-plan/{plan_id}/status",
+        data={"status": "active"}, follow_redirects=False,
+    )
+    assert updated.status_code == 303
+    assert clinical_ops.get_therapy_plan(plan_id)["status"] == "active"
+    rejected = client.post(
+        f"/live/{other_child_id}/clinical-plan/{plan_id}/status",
+        data={"status": "completed"}, follow_redirects=False,
+    )
+    assert rejected.status_code == 303
+    assert clinical_ops.get_therapy_plan(plan_id)["status"] == "active"
+
+
+def test_appointment_status_can_be_updated_and_is_child_scoped(client):
+    child_id = _child()
+    other_child_id = live.register_child(
+        display_ref="OPS-APPT-OTHER", child_name="Other Appointment Child",
+        actor="pytest",
+    )
+    start = (datetime.now() + timedelta(days=6)).replace(
+        second=0, microsecond=0
+    )
+    end = start + timedelta(minutes=30)
+    appointment_id = clinical_ops.schedule_appointment(
+        child_id, "Therapist Status Test", start.isoformat(),
+        end.isoformat(), "pytest",
+    )
+    updated = client.post(
+        f"/live/{child_id}/appointment/{appointment_id}/status",
+        data={"status": "completed"}, follow_redirects=False,
+    )
+    assert updated.status_code == 303
+    assert clinical_ops.get_appointment(appointment_id)["status"] == "completed"
+    rejected = client.post(
+        f"/live/{other_child_id}/appointment/{appointment_id}/status",
+        data={"status": "cancelled"}, follow_redirects=False,
+    )
+    assert rejected.status_code == 303
+    assert clinical_ops.get_appointment(appointment_id)["status"] == "completed"
