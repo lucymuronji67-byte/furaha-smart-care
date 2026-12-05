@@ -425,16 +425,27 @@
 
   <div class="card">
     <h3>Outcome measurements</h3>
-    {% if clinical_progress.observation_count %}
-      <p class="small muted">{{ clinical_progress.observation_count }} dated observations. Changes are descriptive, not clinical judgements.</p>
-      {% for measure, progress in clinical_progress.measures.items() %}
-        <div class="domain-head">{{ measure }}</div>
-        <div class="small">First: {{ progress.first_value }} {{ progress.unit }} ({{ progress.first_date }})</div>
-        <div class="small">Latest: {{ progress.latest_value }} {{ progress.unit }} ({{ progress.latest_date }})</div>
-        <div class="small muted">Numeric change: {{ progress.numeric_change }} {{ progress.unit }}</div>
+    <h3>Longitudinal progress report</h3>
+    <form method="get" action="/live/{{ child_id }}" class="inline">
+      <div class="field"><label for="progress-from">From date</label><input id="progress-from" type="date" name="from_date" value="{{ clinical_report.from_date or '' }}"></div>
+      <div class="field"><label for="progress-to">To date</label><input id="progress-to" type="date" name="to_date" value="{{ clinical_report.to_date or '' }}"></div>
+      <button type="submit" class="small">Apply range</button>
+      <a class="small" href="/live/{{ child_id }}">Clear range</a>
+    </form>
+    {% if clinical_report_error %}
+      <p class="small" role="alert">{{ clinical_report_error }} Showing the unfiltered history.</p>
+    {% endif %}
+    {% if clinical_report.observation_count %}
+      <p class="small muted">{{ clinical_report.observation_count }} observations in the selected date range. Numeric changes are descriptive only and require measure-specific clinical interpretation.</p>
+      {% for series in clinical_report.series %}
+        <div class="domain-head">{{ series.domain.replace('_',' ') }} · {{ series.measure }}</div>
+        <div class="small">Unit: {{ series.unit or 'unspecified' }} · {{ series.observation_count }} observations</div>
+        <div class="small">First: {{ series.first_value }} ({{ series.first_date }})</div>
+        <div class="small">Latest: {{ series.latest_value }} ({{ series.latest_date }})</div>
+        <div class="small muted">Numeric change: {{ series.numeric_change }} · Range: {{ series.minimum }}–{{ series.maximum }} · Mean: {{ series.mean }} · Elapsed: {{ series.elapsed_days }} days</div>
       {% endfor %}
     {% else %}
-      <div class="empty">No structured outcome measurements recorded yet.</div>
+      <div class="empty">No structured outcome measurements in this date range.</div>
     {% endif %}
     <div class="divider"></div>
     <h3>Record an observation</h3>
