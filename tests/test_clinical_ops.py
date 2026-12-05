@@ -157,3 +157,26 @@ def test_csv_export_has_header_and_scoped_rows(store):
     assert "child_id,domain,measure,value,unit,observed_on" in output
     assert child in output
     assert "feeding" in output
+
+
+
+def test_assessment_validator_allows_missing_nan_but_rejects_non_finite_values():
+    import math
+
+    assert ops.validate_assessment_payload({
+        "perf.gross_motor.sitting": float("nan"),
+        "adl.feeding": float("nan"),
+        "child.age_months": float("nan"),
+    }) == []
+    for value in (float("inf"), float("-inf"), float("nan")):
+        issues = ops.validate_assessment_payload({
+            "perf.gross_motor.sitting": value,
+            "adl.feeding": value,
+            "child.age_months": value,
+        })
+        assert {issue["code"] for issue in issues} == {"range", "adl_range", "age_range"}
+    assert ops.validate_assessment_payload({
+        "perf.gross_motor.sitting": 1.01,
+        "adl.feeding": 1.5,
+        "child.age_months": 241,
+    })
