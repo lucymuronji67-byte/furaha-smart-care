@@ -209,7 +209,6 @@ def test_checkin_token_routes_work(client):
 
 
 def test_dashboard_route_renders_with_monitoring_worklist(client, monkeypatch):
-    monkeypatch.setattr(main.state, "ready", True)
     monkeypatch.setattr(main.state, "canonical", pd.DataFrame([]))
     monkeypatch.setattr(main.state, "analysis", pd.DataFrame([]))
     monkeypatch.setattr(main.state, "quality", {})
@@ -327,7 +326,7 @@ def test_child_detail_renders_with_session_summary(client, monkeypatch):
         "qa.is_default_vector": False,
     }])
     monkeypatch.setattr(main, "child_row", lambda child_id: fake_row if child_id == "TEST-DETAIL" else None)
-    monkeypatch.setattr(main.state.scorer, "available", False)
+    monkeypatch.setattr(main.state.scorer, "models", {})
     response = client.get("/child/TEST-DETAIL")
     assert response.status_code == 200
     assert "Therapy Sessions" in response.text
@@ -360,15 +359,16 @@ def test_assessment_detail_page_renders_reassessment_record(client):
     assert "Reassessment after review" in response.text
 
 
-def test_assessment_scores_without_stored_data(client):
+def test_assessment_requires_an_existing_child(client):
+    # Reassessment must be linked to a child created through intake first.
     response = client.post("/assess", data={
         "age_years": "3.0",
         "perf.gross_motor.sitting": "1.0",
         "perf.fine_motor.grasp": "1.0",
         "dx.cerebral_palsy": "on",
-    })
-    assert response.status_code == 200
-    assert "Estimated support profile" in response.text
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/assess"
 
 
 def test_cohort_filter_by_diagnosis(client):
