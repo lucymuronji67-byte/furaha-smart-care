@@ -187,3 +187,45 @@ def test_assessment_validator_allows_missing_nan_but_rejects_non_finite_values()
         "adl.feeding": 1.5,
         "child.age_months": 241,
     })
+
+
+
+def test_longitudinal_report_is_date_bounded_and_groups_by_unit(store):
+    path, child = store
+    ops.record_observation(child, "fine_motor", "grasp", 3, "2026-10-01",
+                          "therapist", unit="reps", path=path)
+    ops.record_observation(child, "fine_motor", "grasp", 5, "2026-11-01",
+                          "therapist", unit="reps", path=path)
+    ops.record_observation(child, "fine_motor", "grasp", 0.7, "2026-11-15",
+                          "therapist", unit="score", path=path)
+
+    report = ops.longitudinal_progress_report(
+        child, from_date="2026-11-01", to_date="2026-11-30", path=path
+    )
+
+    assert report["observation_count"] == 2
+    assert report["series_count"] == 2
+    by_unit = {item["unit"]: item for item in report["series"]}
+    assert by_unit["reps"]["numeric_change"] == 0
+    assert by_unit["reps"]["first_value"] == 5
+    assert by_unit["score"]["latest_value"] == 0.7
+    assert report["from_date"] == "2026-11-01"
+    assert "do not indicate improvement" in report["interpretation"]
+
+
+def test_longitudinal_report_rejects_invalid_or_reversed_dates(store):
+    path, child = store
+    with pytest.raises(ValueError, match="ISO date"):
+        ops.longitudinal_progress_report(child, from_date="yesterday", path=path)
+    with pytest.raises(ValueError, match="earlier"):
+        ops.longitudinal_progress_report(
+            child, from_date="2026-12-10", to_date="2026-12-01", path=path
+        )
+
+
+def test_observation_rejects_nan_and_infinite_values(store):
+    path, child = store
+    for value in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="numeric range"):
+            ops.record_observation(child, "adl", "feeding", value,
+                                   "2026-12-01", "therapist", path=path)
