@@ -370,6 +370,123 @@
   </div>
 </div>
 
+<!-- ---------------- clinical operations ---------------- -->
+<h2>Clinical operations</h2>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Therapy plans</h3>
+    {% if clinical_plans %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Plan</th><th>Status</th><th>Review</th></tr></thead>
+        <tbody>
+        {% for plan in clinical_plans %}
+          <tr>
+            <td><strong>{{ plan.title }}</strong><div class="small muted">{{ plan.goal }}</div></td>
+            <td><span class="badge neutral">{{ plan.status }}</span></td>
+            <td class="small">{{ plan.review_on or 'Not set' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="empty">No structured therapy plan recorded.</div>{% endif %}
+    <div class="divider"></div>
+    <h3>Create a draft plan</h3>
+    <form method="post" action="/live/{{ child_id }}/clinical-plan">
+      <div class="field"><label>Plan title</label><input name="title" required maxlength="160" placeholder="e.g. Functional mobility plan"></div>
+      <div class="field"><label>Goal</label><textarea name="goal" required maxlength="2000" rows="2" placeholder="Describe the functional goal"></textarea></div>
+      <div class="inline">
+        <div class="field"><label>Start date</label><input type="date" name="start_on" value="{{ today }}" required></div>
+        <div class="field"><label>Review date</label><input type="date" name="review_on"></div>
+      </div>
+      <div class="field"><label>Activity</label><input name="activity" required maxlength="240" placeholder="e.g. Supported sit-to-stand practice"></div>
+      <div class="inline">
+        <div class="field"><label>Domain</label>
+          <select name="domain">{% for d in clinical_domains %}<option value="{{ d }}">{{ d.replace('_',' ') }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Times per week</label><input type="number" name="frequency_per_week" min="1" max="14" value="3"></div>
+        <div class="field"><label>Minutes</label><input type="number" name="duration_minutes" min="1" max="180" value="15"></div>
+      </div>
+      <div class="field"><label>Success criteria</label><input name="success_criteria" required maxlength="1000" placeholder="What observable change indicates progress?"></div>
+      <button type="submit" data-busy-label="Saving...">Save draft plan</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Outcome measurements</h3>
+    {% if clinical_progress.observation_count %}
+      <p class="small muted">{{ clinical_progress.observation_count }} dated observations. Changes are descriptive, not clinical judgements.</p>
+      {% for measure, progress in clinical_progress.measures.items() %}
+        <div class="domain-head">{{ measure }}</div>
+        <div class="small">First: {{ progress.first_value }} {{ progress.unit }} ({{ progress.first_date }})</div>
+        <div class="small">Latest: {{ progress.latest_value }} {{ progress.unit }} ({{ progress.latest_date }})</div>
+        <div class="small muted">Numeric change: {{ progress.numeric_change }} {{ progress.unit }}</div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No structured outcome measurements recorded yet.</div>
+    {% endif %}
+    <div class="divider"></div>
+    <h3>Record an observation</h3>
+    <form method="post" action="/live/{{ child_id }}/clinical-observation">
+      <div class="inline">
+        <div class="field"><label>Domain</label>
+          <select name="domain">{% for d in clinical_domains %}<option value="{{ d }}">{{ d.replace('_',' ') }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Measure</label><input name="measure" required maxlength="120" placeholder="e.g. independent_steps"></div>
+      </div>
+      <div class="inline">
+        <div class="field"><label>Value</label><input type="number" name="value" step="any" required></div>
+        <div class="field"><label>Unit</label><input name="unit" maxlength="40" placeholder="e.g. steps"></div>
+        <div class="field"><label>Observed on</label><input type="date" name="observed_on" value="{{ today }}" required></div>
+      </div>
+      <div class="field"><label>Clinical note</label><input name="note" maxlength="2000"></div>
+      <button type="submit" data-busy-label="Recording...">Record observation</button>
+    </form>
+    {% if clinical_observations %}
+    <div class="divider"></div>
+    <div class="table-wrap">
+      <table><thead><tr><th>Date</th><th>Measure</th><th>Value</th></tr></thead><tbody>
+      {% for observation in clinical_observations[-8:] | reverse %}
+        <tr><td class="small mono">{{ observation.observed_on }}</td><td class="small">{{ observation.measure }}</td><td class="small">{{ observation.value }} {{ observation.unit }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>Therapy appointments</h3>
+  {% if clinical_appointments %}
+  <div class="table-wrap">
+    <table><thead><tr><th>When</th><th>Therapist</th><th>Type</th><th>Status</th></tr></thead><tbody>
+    {% for appointment in clinical_appointments %}
+      <tr><td class="small mono">{{ appointment.starts_at }}</td><td class="small">{{ appointment.therapist }}</td><td class="small">{{ appointment.appointment_type.replace('_',' ') }}</td><td><span class="badge neutral">{{ appointment.status }}</span></td></tr>
+    {% endfor %}
+    </tbody></table>
+  </div>
+  {% else %}<div class="empty">No appointments are currently scheduled for this child.</div>{% endif %}
+  <div class="divider"></div>
+  <h3>Book an appointment</h3>
+  <form method="post" action="/live/{{ child_id }}/appointment">
+    <div class="inline">
+      <div class="field"><label>Therapist</label><input name="therapist" required maxlength="120"></div>
+      <div class="field"><label>Appointment type</label>
+        <select name="appointment_type">
+          <option value="therapy">Therapy</option><option value="assessment">Assessment</option>
+          <option value="reassessment">Reassessment</option><option value="caregiver_training">Caregiver training</option><option value="review">Review</option>
+        </select>
+      </div>
+      <div class="field"><label>Starts</label><input type="datetime-local" name="starts_at" required></div>
+      <div class="field"><label>Ends</label><input type="datetime-local" name="ends_at" required></div>
+    </div>
+    <div class="field"><label>Notes</label><input name="notes" maxlength="2000"></div>
+    <button type="submit" data-busy-label="Booking...">Schedule appointment</button>
+  </form>
+  <p class="small muted">Bookings are rejected when the therapist or child already has an overlapping scheduled appointment.</p>
+</div>
+
 {% if history | length > 1 %}
 <h2>Assessment history</h2>
 <div class="card">
