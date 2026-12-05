@@ -166,6 +166,17 @@ def get_therapy_plan(plan_id: int, path=None) -> dict[str, Any] | None:
         return result
 
 
+def get_appointment(appointment_id: int, path=None) -> dict[str, Any] | None:
+    """Return one appointment for child-scope checks in request handlers."""
+    db_path = path or live.LIVE_DB
+    with live.connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM therapy_appointment WHERE id=?",
+            (int(appointment_id),),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
 def list_therapy_plans(child_id: str, status: str | None = None, path=None) -> list[dict]:
     db_path = path or live.LIVE_DB
     if status is not None and status not in PLAN_STATUSES:
