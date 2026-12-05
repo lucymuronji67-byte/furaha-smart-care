@@ -7,6 +7,22 @@ and collects the daily activity data that makes trajectory modelling possible.
 Built dataset-agnostically. Furaha's 2022-2026 export is the first adapter and the
 reference case study, not a hardcoded assumption.
 
+
+## Project navigation
+
+- [Local setup and first run](SETUP.md)
+- [Deployment guide](docs/06-deployment.md)
+- [Operational safety, accounts, consent and backups](docs/05-operations.md)
+- [Prediction methodology](docs/02-methodology.md)
+- [How predictions work](docs/01-how-predictions-work.md)
+- [Adding another clinic dataset](docs/03-new-dataset.md)
+
+**Current deployment status:** the repository includes a Docker Compose deployment
+with Caddy HTTPS termination and scheduled SQLite backups. Vercel deployment is
+supported only with managed PostgreSQL; Vercel's ephemeral filesystem is not a
+safe place for the live SQLite database. Read the deployment guide before exposing
+the application to a network.
+
 ---
 
 ## What the data forced us to change
