@@ -460,6 +460,7 @@ body {
     <a href="/triage" {% if '/triage' in request.url.path %}class="active" aria-current="page"{% endif %}>Triage</a>
     <a href="/intake" {% if request.url.path.startswith('/intake') or request.url.path.startswith('/live') %}class="active" aria-current="page"{% endif %}>Intake</a>
     <a href="/cohort" {% if '/cohort' in request.url.path %}class="active" aria-current="page"{% endif %}>Cohort</a>
+    <a href="/clinical-schedule" {% if request.url.path.startswith('/clinical-schedule') %}class="active" aria-current="page"{% endif %}>Schedule</a>
     <a href="/assess" {% if '/assess' in request.url.path %}class="active" aria-current="page"{% endif %}>Assess</a>
     <a href="/models" {% if '/models' in request.url.path %}class="active" aria-current="page"{% endif %}>Models</a>
     <a href="/drift" {% if '/drift' in request.url.path %}class="active" aria-current="page"{% endif %}>Drift</a>
