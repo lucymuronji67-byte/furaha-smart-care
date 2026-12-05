@@ -2037,6 +2037,20 @@ def add_clinical_plan(
     return flash.redirect(f"/live/{child_id}", "Therapy plan saved as a draft.")
 
 
+@app.post("/live/{child_id}/clinical-plan/{plan_id}/status")
+def set_clinical_plan_status(
+    request: Request, child_id: str, plan_id: int, status: str = Form(...)
+):
+    plan = clinical_ops.get_therapy_plan(plan_id)
+    if plan is None or plan["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Therapy plan was not found for this child.", "error")
+    try:
+        clinical_ops.change_plan_status(plan_id, status, actor_of(request))
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Plan status not changed: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", f"Therapy plan status changed to {status}.")
+
+
 @app.post("/live/{child_id}/clinical-observation")
 def add_clinical_observation(
     request: Request,
@@ -2082,6 +2096,23 @@ def add_clinical_appointment(
     except (TypeError, ValueError) as exc:
         return flash.redirect(f"/live/{child_id}", f"Appointment not booked: {exc}", "warning")
     return flash.redirect(f"/live/{child_id}", "Therapy appointment scheduled.")
+
+
+@app.post("/live/{child_id}/appointment/{appointment_id}/status")
+def set_clinical_appointment_status(
+    request: Request, child_id: str, appointment_id: int,
+    status: str = Form(...),
+):
+    appointment = clinical_ops.get_appointment(appointment_id)
+    if appointment is None or appointment["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Appointment was not found for this child.", "error")
+    try:
+        clinical_ops.update_appointment_status(
+            appointment_id, status, actor_of(request)
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Appointment status not changed: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", f"Appointment status changed to {status}.")
 
 
 @app.get("/checkin/{token}", response_class=HTMLResponse)
