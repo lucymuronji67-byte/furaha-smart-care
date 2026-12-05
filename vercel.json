@@ -4,5 +4,11 @@
     "api/index.py": {
       "excludeFiles": "tests/** docs/** .pytest_cache/** **/__pycache__/** data/backups/** data/live.sqlite3 data/monitoring.sqlite3"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/analytics",
+      "schedule": "0 6 * * *"
+    }
+  ]
 }
