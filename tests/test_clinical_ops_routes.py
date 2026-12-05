@@ -171,3 +171,38 @@ def test_therapist_schedule_shows_appointments_and_filter(client):
     assert "No appointments match this filter" in filtered.text
     # The caseload summary is intentionally global, even when the appointment
     # table is filtered to a single therapist.
+
+
+
+def test_child_page_renders_date_bounded_unit_safe_progress_report(client):
+    child_id = _child()
+    clinical_ops.record_observation(
+        child_id, "fine_motor", "grasp", 3, "2026-10-01", "pytest",
+        unit="reps",
+    )
+    clinical_ops.record_observation(
+        child_id, "fine_motor", "grasp", 5, "2026-11-10", "pytest",
+        unit="reps",
+    )
+    clinical_ops.record_observation(
+        child_id, "fine_motor", "grasp", 0.7, "2026-11-15", "pytest",
+        unit="score",
+    )
+
+    response = client.get(
+        f"/live/{child_id}",
+        params={"from_date": "2026-11-01", "to_date": "2026-11-30"},
+    )
+    assert response.status_code == 200
+    assert "Longitudinal progress report" in response.text
+    assert "2 observations in the selected date range" in response.text
+    assert "Unit: reps" in response.text
+    assert "Unit: score" in response.text
+    assert "Numeric changes are descriptive only" in response.text
+
+    invalid = client.get(
+        f"/live/{child_id}",
+        params={"from_date": "2026-12-01", "to_date": "2026-11-01"},
+    )
+    assert invalid.status_code == 200
+    assert "to_date cannot be earlier than from_date" in invalid.text
