@@ -34,4 +34,4 @@ jobs:
         run: python -m compileall -q app otsupport scripts
 
       - name: Run test suite
-        run: python -m pytest -q
+        run: python -m pytest -q tests
