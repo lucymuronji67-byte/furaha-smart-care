@@ -1984,12 +1984,103 @@ def live_child(request: Request, child_id: str):
         "show_feedback": True,
         "feedback": live.feedback_for_assessment(latest["id"]) if latest else {},
         "outcomes": live.outcomes_for_child(child_id),
+        "clinical_plans": clinical_ops.list_therapy_plans(child_id),
+        "clinical_observations": clinical_ops.outcome_timeline(child_id),
+        "clinical_progress": clinical_ops.child_progress_summary(child_id),
+        "clinical_appointments": clinical_ops.list_appointments(
+            datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
+            "2100-01-01T00:00:00", child_id=child_id,
+        ),
         "erase_error": request.query_params.get("erase_error"),
         "targets": targets_mod.available(),
         "call_needed": str((child or {}).get("call_status") or "needs_call").lower() == "needs_call",
         "call_status": str((child or {}).get("call_status") or "needs_call").lower(),
     })
     return templates.TemplateResponse(request, "live_child.html", context)
+
+
+@app.post("/live/{child_id}/clinical-plan")
+def add_clinical_plan(
+    request: Request,
+    child_id: str,
+    title: str = Form(...),
+    goal: str = Form(...),
+    start_on: str = Form(...),
+    review_on: str = Form(""),
+    activity: str = Form(...),
+    domain: str = Form("gross_motor"),
+    frequency_per_week: int = Form(3),
+    duration_minutes: int = Form(15),
+    success_criteria: str = Form(...),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.create_therapy_plan(
+            child_id=child_id,
+            title=title,
+            goal=goal,
+            start_on=start_on,
+            review_on=review_on or None,
+            created_by=actor_of(request),
+            activities=[{
+                "activity": activity,
+                "domain": domain,
+                "frequency_per_week": frequency_per_week,
+                "duration_minutes": duration_minutes,
+                "success_criteria": success_criteria,
+            }],
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Therapy plan not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Therapy plan saved as a draft.")
+
+
+@app.post("/live/{child_id}/clinical-observation")
+def add_clinical_observation(
+    request: Request,
+    child_id: str,
+    domain: str = Form(...),
+    measure: str = Form(...),
+    value: float = Form(...),
+    unit: str = Form(""),
+    observed_on: str = Form(...),
+    note: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.record_observation(
+            child_id=child_id, domain=domain, measure=measure, value=value,
+            unit=unit, observed_on=observed_on, note=note,
+            recorded_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Observation not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Outcome observation recorded.")
+
+
+@app.post("/live/{child_id}/appointment")
+def add_clinical_appointment(
+    request: Request,
+    child_id: str,
+    therapist: str = Form(...),
+    starts_at: str = Form(...),
+    ends_at: str = Form(...),
+    appointment_type: str = Form("therapy"),
+    notes: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.schedule_appointment(
+            child_id=child_id, therapist=therapist, starts_at=starts_at,
+            ends_at=ends_at, appointment_type=appointment_type,
+            notes=notes, created_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Appointment not booked: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Therapy appointment scheduled.")
 
 
 @app.get("/checkin/{token}", response_class=HTMLResponse)
