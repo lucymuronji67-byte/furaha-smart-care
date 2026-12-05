@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import (auth, case_management, charts, clinical_ops, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
-                 live, service_delivery, storage, triage, workforce, communications, outcome_measures, quality_assurance, safeguarding, data_governance, reporting, analytics)
+                 live, service_delivery, storage, triage, workforce, communications, outcome_measures, quality_assurance, safeguarding, data_governance, reporting, analytics, report_scheduler)
 from otsupport import features as featmod  # noqa: E402
 from otsupport import pipeline, schema, targets as targets_mod  # noqa: E402
 from otsupport.adapter import list_adapters, suggest_mapping  # noqa: E402
@@ -199,6 +199,8 @@ if not VERCEL_SETUP_ERRORS:
         reporting  # reporting uses the shared live database; no separate schema
         startup_stage = "analytics export audit database initialization"
         analytics.init_db()
+        startup_stage = "scheduled reporting database initialization"
+        report_scheduler.init_db()
         startup_stage = "authentication database initialization"
         auth.init_db()
         if VERCEL_MODE:
@@ -2829,6 +2831,79 @@ def api_analytics_export_audit(request: Request, limit: int = 50):
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
     return {"items": rows, "count": len(rows)}
+
+
+@app.get("/api/analytics/exports/{report_key}/pdf")
+def api_analytics_export_pdf(request: Request, report_key: str,
+                             start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = analytics.export_aggregate_report_pdf(
+            report_key, start_on, end_on, principal.username, principal.role)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    return StreamingResponse(
+        iter([result["content"]]), media_type=result["content_type"],
+        headers={"Content-Disposition": f'attachment; filename="{result["filename"]}"',
+                 "X-Export-ID": str(result["export_id"]),
+                 "X-Content-SHA256": result["sha256"]})
+
+
+@app.get("/api/analytics/schedules")
+def api_analytics_schedules(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    return {"items": report_scheduler.list_schedules(principal.username, principal.role)}
+
+
+@app.post("/api/analytics/schedules")
+async def api_analytics_create_schedule(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        payload = await request.json()
+        result = report_scheduler.create_schedule(
+            payload.get("report_key", ""), payload.get("cadence", ""),
+            principal.username, principal.role, payload.get("first_run_at"))
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return result
+
+
+@app.post("/api/analytics/schedules/run-due")
+def api_analytics_run_due_schedules(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    return report_scheduler.run_due_schedules()
+
+
+@app.get("/api/analytics/quality/history")
+def api_analytics_quality_history(request: Request, limit: int = 30):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        items = report_scheduler.quality_history(limit)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": items, "count": len(items)}
 
 
 # ---------------------------------------------------------------------------
