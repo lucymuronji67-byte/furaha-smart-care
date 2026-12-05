@@ -2045,7 +2045,8 @@ def live_child(
         "show_feedback": True,
         "feedback": live.feedback_for_assessment(latest["id"]) if latest else {},
         "outcomes": live.outcomes_for_child(child_id),
-        "clinical_plans": clinical_ops.list_therapy_plans(child_id),
+        "clinical_plans": [clinical_ops.get_therapy_plan(p["id"]) for p in clinical_ops.list_therapy_plans(child_id)],
+        "clinical_practice_report": clinical_ops.activity_practice_report(child_id),
         "clinical_domains": sorted(clinical_ops.DOMAINS),
         "clinical_observations": clinical_ops.outcome_timeline(child_id),
         "clinical_progress": clinical_ops.child_progress_summary(child_id),
@@ -2112,6 +2113,32 @@ def set_clinical_plan_status(
     except (TypeError, ValueError) as exc:
         return flash.redirect(f"/live/{child_id}", f"Plan status not changed: {exc}", "warning")
     return flash.redirect(f"/live/{child_id}", f"Therapy plan status changed to {status}.")
+
+
+@app.post("/live/{child_id}/clinical-plan/{plan_id}/activity/{activity_id}/practice")
+def record_clinical_activity_practice(
+    request: Request, child_id: str, plan_id: int, activity_id: int,
+    performed_on: str = Form(...), status: str = Form(...),
+    repetitions: str = Form(""), duration_minutes: str = Form(""),
+    assistance_level: str = Form(""), note: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    plan = clinical_ops.get_therapy_plan(plan_id)
+    if plan is None or plan["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Therapy plan was not found for this child.", "error")
+    try:
+        clinical_ops.record_activity_practice(
+            plan_id=plan_id, activity_id=activity_id,
+            performed_on=performed_on, status=status,
+            repetitions=repetitions or None,
+            duration_minutes=duration_minutes or None,
+            assistance_level=assistance_level, note=note,
+            recorded_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Practice entry not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Home programme practice recorded.")
 
 
 @app.post("/live/{child_id}/clinical-observation")
