@@ -15,8 +15,8 @@ def store(tmp_path):
 def test_clinical_report_returns_aggregate_counts_only(store):
     path = store
     child = live.register_child(display_ref="REPORT-1", path=path)
-    live.add_visit(child, "2026-12-05", attended=True, path=path)
-    live.add_visit(child, "2026-12-06", attended=False, path=path)
+    live.record_visit(child, "2026-12-05", attended=True, path=path)
+    live.record_visit(child, "2026-12-06", attended=False, path=path)
     result = reporting.clinical_activity_report("2026-12-01", "2026-12-31", path=path)
     assert result["visits"] == {"total": 2, "attended": 1, "not_attended": 1}
     assert result["privacy"] == "aggregate_only_no_child_identifiers"
