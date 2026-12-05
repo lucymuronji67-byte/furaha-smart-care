@@ -1,0 +1,154 @@
+"""Tests for clinical operations plans, progress, validation and scheduling."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from app import live
+from app import clinical_ops as ops
+
+
+@pytest.fixture()
+def store(tmp_path):
+    path = tmp_path / "clinical.sqlite3"
+    live.init_db(path)
+    ops.init_db(path)
+    child = live.register_child(display_ref="OPS-1", path=path)
+    return path, child
+
+
+def test_plan_and_activities_are_saved_and_audited(store):
+    path, child = store
+    plan_id = ops.create_therapy_plan(
+        child, "Fine motor foundations", "Improve functional grasp during play",
+        "2026-12-01", "therapist-a", "2027-01-01",
+        activities=[{
+            "activity": "Peg transfer", "domain": "fine_motor",
+            "frequency_per_week": 4, "duration_minutes": 12,
+            "home_practice": True, "success_criteria": "Transfers 8 of 10 pegs",
+        }], path=path,
+    )
+    plan = ops.get_therapy_plan(plan_id, path=path)
+    assert plan["status"] == "draft"
+    assert plan["activities"][0]["activity"] == "Peg transfer"
+    assert plan["activities"][0]["frequency_per_week"] == 4
+    assert any(row["action"] == "therapy_plan.create"
+               for row in live.recent_audit(path=path))
+
+
+def test_plan_rejects_invalid_dates_activity_frequency_and_unknown_child(store):
+    path, child = store
+    with pytest.raises(ValueError, match="earlier"):
+        ops.create_therapy_plan(child, "Plan", "Goal", "2026-12-10",
+                                "therapist", "2026-12-01", path=path)
+    with pytest.raises(ValueError, match="between 1 and 14"):
+        ops.create_therapy_plan(
+            child, "Plan", "Goal", "2026-12-01", "therapist",
+            activities=[{"activity":"Practice","domain":"adl",
+                         "frequency_per_week":20,"success_criteria":"Criterion"}],
+            path=path,
+        )
+    with pytest.raises(ValueError, match="does not exist"):
+        ops.create_therapy_plan("missing", "Plan", "Goal", "2026-12-01",
+                                "therapist", path=path)
+
+
+def test_plan_status_transition_is_audited(store):
+    path, child = store
+    plan_id = ops.create_therapy_plan(child, "Plan", "Goal", "2026-12-01",
+                                      "therapist", path=path)
+    assert ops.change_plan_status(plan_id, "active", "therapist", path=path)
+    assert ops.get_therapy_plan(plan_id, path=path)["status"] == "active"
+    assert not ops.change_plan_status(9999, "completed", "therapist", path=path)
+    with pytest.raises(ValueError):
+        ops.change_plan_status(plan_id, "unknown", "therapist", path=path)
+
+
+def test_assessment_validator_reports_range_and_type_errors():
+    issues = ops.validate_assessment_payload({
+        "perf.gross_motor.sitting": 1.2,
+        "adl.feeding": "unknown",
+        "child.age_months": 300,
+        "perf.fine_motor.grasp": 0.5,
+    })
+    assert {(x["field"], x["code"]) for x in issues} == {
+        ("perf.gross_motor.sitting", "range"),
+        ("adl.feeding", "numeric"),
+        ("child.age_months", "age_range"),
+    }
+    assert ops.validate_assessment_payload({"perf.gross_motor.sitting": 0.4}) == []
+
+
+def test_observations_are_append_only_and_progress_summary_is_transparent(store):
+    path, child = store
+    ops.record_observation(child, "fine_motor", "grasp_repetitions", 3,
+                           "2026-10-01", "therapist", unit="reps", path=path)
+    ops.record_observation(child, "fine_motor", "grasp_repetitions", 7,
+                           "2026-11-01", "therapist", unit="reps", path=path)
+    summary = ops.child_progress_summary(child, path=path)
+    measure = summary["measures"]["grasp_repetitions"]
+    assert summary["observation_count"] == 2
+    assert measure["numeric_change"] == 4
+    assert measure["first_value"] == 3
+    assert measure["latest_value"] == 7
+    assert len(ops.outcome_timeline(child, path=path)) == 2
+
+
+def test_observation_rejects_invalid_domain_date_and_value(store):
+    path, child = store
+    with pytest.raises(ValueError, match="unsupported"):
+        ops.record_observation(child, "unknown-domain", "measure", 1,
+                               "2026-10-01", "therapist", path=path)
+    with pytest.raises(ValueError, match="ISO date"):
+        ops.record_observation(child, "adl", "measure", 1,
+                               "not-a-date", "therapist", path=path)
+    with pytest.raises(ValueError, match="numeric range"):
+        ops.record_observation(child, "adl", "measure", 1e20,
+                               "2026-10-01", "therapist", path=path)
+
+
+def test_therapist_and_child_overlapping_appointments_are_rejected(store):
+    path, child = store
+    ops.schedule_appointment(
+        child, "therapist-a", "2026-12-10T09:00:00",
+        "2026-12-10T10:00:00", "admin", path=path,
+    )
+    second_child = live.register_child(display_ref="OPS-2", path=path)
+    with pytest.raises(ValueError, match="therapist already"):
+        ops.schedule_appointment(
+            second_child, "therapist-a", "2026-12-10T09:30:00",
+            "2026-12-10T10:30:00", "admin", path=path,
+        )
+    with pytest.raises(ValueError, match="end must be after"):
+        ops.schedule_appointment(
+            second_child, "therapist-b", "2026-12-10T10:00:00",
+            "2026-12-10T09:00:00", "admin", path=path,
+        )
+
+
+def test_cancelled_appointment_releases_slot_and_caseload_counts(store):
+    path, child = store
+    appointment_id = ops.schedule_appointment(
+        child, "therapist-a", "2026-12-10T09:00:00",
+        "2026-12-10T10:00:00", "admin", path=path,
+    )
+    assert ops.update_appointment_status(appointment_id, "cancelled", "admin", path=path)
+    next_id = ops.schedule_appointment(
+        child, "therapist-a", "2026-12-10T09:00:00",
+        "2026-12-10T10:00:00", "admin", path=path,
+    )
+    assert next_id != appointment_id
+    assert ops.caseload_summary(path=path) == [{
+        "therapist": "therapist-a", "scheduled_appointments": 1, "children": 1
+    }]
+
+
+def test_csv_export_has_header_and_scoped_rows(store):
+    path, child = store
+    ops.record_observation(child, "adl", "feeding", 0.5, "2026-12-01",
+                           "therapist", unit="score", path=path)
+    output = ops.export_outcomes_csv(child, path=path)
+    assert "child_id,domain,measure,value,unit,observed_on" in output
+    assert child in output
+    assert "feeding" in output
