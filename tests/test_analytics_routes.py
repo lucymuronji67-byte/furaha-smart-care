@@ -7,7 +7,7 @@ import io
 from app import auth, live
 
 
-def test_analytics_report_requires_signed_in_user(anonymous_client):
+def test_analytics_report_requires_signed_in_user(anonymous_client, test_admin):
     response = anonymous_client.get(
         "/api/analytics/reports/clinical_activity",
         params={"start_on": "2026-12-01", "end_on": "2026-12-31"},
