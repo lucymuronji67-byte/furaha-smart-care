@@ -72,3 +72,18 @@ def test_admin_can_create_and_run_scheduled_report(client):
     listed = client.get("/api/analytics/schedules")
     assert listed.status_code == 200
     assert any(item["id"] == created.json()["id"] for item in listed.json()["items"])
+
+
+def test_cron_endpoint_rejects_requests_without_configured_secret(client, monkeypatch):
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    response = client.get("/api/cron/analytics")
+    assert response.status_code == 503
+
+
+def test_cron_endpoint_rejects_invalid_bearer_secret(client, monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "test-secret")
+    response = client.get(
+        "/api/cron/analytics",
+        headers={"Authorization": "Bearer wrong-secret"},
+    )
+    assert response.status_code == 401
