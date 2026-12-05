@@ -146,10 +146,7 @@ def create_audit(
             """INSERT INTO quality_audit
             (title,audit_type,scope,child_id,lead_reviewer,status,planned_on,
              created_by,created_at,updated_at)
-            VALUES(?,?,?,?,?,'planned',?,?,?,?,?)""".replace(
-                "VALUES(?,?,?,?,?,'planned',?,?,?,?,?)",
-                "VALUES(?,?,?,?,?,'planned',?,?,?,?)"
-            ),
+            VALUES(?,?,?,?,?,'planned',?,?,?,?)""",
             (title, kind, scope, child, lead, planned, actor, now, now),
         )
         audit_id = int(cur.lastrowid)
