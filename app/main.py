@@ -18,7 +18,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request as URLRequest, urlopen
 import time
 import numpy as np
 import pandas as pd
@@ -64,7 +64,7 @@ def _private_asset_bytes(setting: str) -> bytes | None:
     token = os.getenv("OTSUPPORT_DATA_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, None, headers)
+    request = URLRequest(url, None, headers)
     with urlopen(request, timeout=15) as response:
         content = response.read(PRIVATE_ASSET_LIMIT_BYTES + 1)
     if len(content) > PRIVATE_ASSET_LIMIT_BYTES:
@@ -118,10 +118,6 @@ class State:
                     f"Master dataset load failed: {type(exc).__name__}: {exc}",
                     file=sys.stderr,
 )
-                print(
-                    f"Analysis dataset load failed: {type(exc).__name__}: {exc}",
-                    file=sys.stderr,
-) 
             self.canonical = pd.DataFrame()
 
         try:
@@ -378,7 +374,9 @@ def _clean(value):
 
 
 def child_row(child_id: str) -> pd.DataFrame | None:
-    if state.canonical is None:
+    # A clean installation may not have a master dataset yet.
+    if (state.canonical is None or state.canonical.empty
+            or "child.id" not in state.canonical.columns):
         return None
     match = state.canonical.loc[state.canonical["child.id"] == child_id]
     return match.head(1) if len(match) else None
@@ -2250,7 +2248,7 @@ def add_visit(
 
     return flash.redirect(
         f"/live/{child_id}",
-        f"Therapy session on {visited_on} recorded as {status}.",
+        f"Visit recorded: therapy session on {visited_on} marked {status}.",
     )
 
 
