@@ -102,7 +102,7 @@ def test_closure_rules_and_invalid_transitions(store):
     path, _ = store
     audit_id = make_audit(path)
     assert qa.set_audit_status(audit_id, "completed", "admin", path=path)
-    with pytest.raises(ValueError, match="cannot be changed"):
+    with pytest.raises(ValueError, match="cannot be reopened"):
         qa.set_audit_status(audit_id, "in_progress", "admin", path=path)
     with pytest.raises(ValueError, match="after audit closure"):
         qa.raise_finding(audit_id, "process", "low", "Late finding", "reviewer", path=path)
