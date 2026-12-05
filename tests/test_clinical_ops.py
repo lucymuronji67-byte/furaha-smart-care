@@ -77,7 +77,12 @@ def test_assessment_validator_reports_range_and_type_errors():
         ("adl.feeding", "numeric"),
         ("child.age_months", "age_range"),
     }
-    assert ops.validate_assessment_payload({"perf.gross_motor.sitting": 0.4}) == []
+    assert ops.validate_assessment_payload({
+        "perf.gross_motor.sitting": 0.4,
+        "adl.feeding": 2,
+    }) == []
+    assert ops.validate_assessment_payload({"adl.feeding": 3})[0]["code"] == "adl_range"
+    assert ops.validate_assessment_payload({"adl.feeding": 1.5})[0]["code"] == "adl_range"
 
 
 def test_observations_are_append_only_and_progress_summary_is_transparent(store):
