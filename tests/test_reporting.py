@@ -19,8 +19,9 @@ def test_clinical_report_returns_aggregate_counts_only(store):
     live.record_visit(child, "2026-12-06", attended=False, path=path)
     result = reporting.clinical_activity_report("2026-12-01", "2026-12-31", path=path)
     assert result["visits"] == {"total": 2, "attended": 1, "not_attended": 1}
-    assert result["privacy"] == "aggregate_only_no_child_identifiers"
-    assert "child_id" not in str(result)
+    assert result["privacy"] == "aggregate_only_no_identifiers"
+    assert "child_id" not in result
+    assert "REPORT-1" not in str(result)
     assert result["active_child_records_current"] == 1
 
 
