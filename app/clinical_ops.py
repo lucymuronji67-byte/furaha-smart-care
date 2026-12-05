@@ -10,6 +10,7 @@ import csv
 import io
 import json
 from datetime import date, datetime, time
+from math import isfinite, isnan
 from typing import Any, Iterable
 
 from app import live, storage
@@ -255,34 +256,50 @@ def outcome_timeline(child_id: str, measure: str | None = None, path=None) -> li
 
 
 def validate_assessment_payload(payload: dict[str, Any]) -> list[dict[str, str]]:
-    """Return actionable validation issues without modifying submitted values."""
+    """Return actionable validation issues without modifying submitted values.
+
+    Empty and NaN values represent unrecorded fields in the canonical form and
+    are allowed. Non-finite numbers are rejected so they cannot reach scoring
+    or be persisted as apparently valid clinical measurements.
+    """
     issues: list[dict[str, str]] = []
     if not isinstance(payload, dict):
         return [{"field": "$", "code": "type", "message": "Assessment must be an object."}]
+
+    def missing(value: Any) -> bool:
+        if value is None or value == "":
+            return True
+        try:
+            return isnan(float(value))
+        except (TypeError, ValueError):
+            return False
+
     for key, value in payload.items():
-        if key.startswith("perf.") and value not in (None, ""):
+        if missing(value):
+            continue
+        if key.startswith("perf."):
             try:
                 number = float(value)
             except (TypeError, ValueError):
                 issues.append({"field": key, "code": "numeric", "message": "Expected a numeric severity score."})
                 continue
-            if not 0 <= number <= 1:
-                issues.append({"field": key, "code": "range", "message": "Severity score must be between 0 and 1."})
-        elif key.startswith("adl.") and value not in (None, ""):
+            if not isfinite(number) or not 0 <= number <= 1:
+                issues.append({"field": key, "code": "range", "message": "Severity score must be a finite number between 0 and 1."})
+        elif key.startswith("adl."):
             try:
                 number = float(value)
             except (TypeError, ValueError):
                 issues.append({"field": key, "code": "numeric", "message": "Expected an ADL dependence level of 0, 1 or 2."})
                 continue
-            if number not in (0, 1, 2):
+            if not isfinite(number) or number not in (0, 1, 2):
                 issues.append({"field": key, "code": "adl_range", "message": "ADL dependence must be 0 (independent), 1 (partial) or 2 (dependent)."})
-        elif key == "child.age_months" and value not in (None, ""):
+        elif key == "child.age_months":
             try:
                 age = float(value)
-                if not 0 <= age <= 240:
-                    raise ValueError
             except (TypeError, ValueError):
-                issues.append({"field": key, "code": "age_range", "message": "Age must be between 0 and 240 months."})
+                age = float("nan")
+            if not isfinite(age) or not 0 <= age <= 240:
+                issues.append({"field": key, "code": "age_range", "message": "Age must be a finite number between 0 and 240 months."})
     return issues
 
 
