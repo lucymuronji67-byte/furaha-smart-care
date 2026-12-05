@@ -1,0 +1,143 @@
+# Clinical operations services
+
+The clinical operations layer extends the existing live-record store. It adds
+structured therapy plans, dated outcome observations, therapist scheduling,
+assessment payload validation, caseload summaries and CSV outcome export.
+
+## Scope and clinical safety
+
+These services are workflow support, not clinical decision-making. They do not
+diagnose, choose interventions, calculate a validated outcome score, or replace
+a therapist's review. Goals, activities, success criteria and observed measures
+must be entered or approved by an appropriately qualified clinician.
+
+Use pseudonymous child IDs in operational workflows. Do not place names,
+telephone numbers, addresses or other direct identifiers in activity notes,
+goals, observation notes or exported files unless a documented operational
+need and the clinic's privacy policy permit it.
+
+## Database setup
+
+The web application initializes the operations tables during startup through
+`clinical_ops.init_db()`. Standalone scripts and tests can initialize a
+specific database file:
+
+```python
+from app import clinical_ops
+clinical_ops.init_db()
+```
+
+The module uses the live database configured by `app.live` and therefore
+follows the existing SQLite/PostgreSQL storage configuration.
+
+## Therapy plans
+
+A plan starts in `draft` status. Each activity has a domain, weekly frequency,
+session duration, home-practice flag and measurable success criteria.
+
+```python
+from app import clinical_ops
+
+plan_id = clinical_ops.create_therapy_plan(
+    child_id="OT-L...",
+    title="Functional play and grasp",
+    goal="Increase participation in age-appropriate play tasks",
+    start_on="2026-12-01",
+    review_on="2027-01-01",
+    created_by="therapist-id",
+    activities=[{
+        "activity": "Peg transfer",
+        "domain": "fine_motor",
+        "frequency_per_week": 3,
+        "duration_minutes": 15,
+        "home_practice": True,
+        "success_criteria": "Transfers 8 of 10 pegs independently",
+    }],
+)
+clinical_ops.change_plan_status(plan_id, "active", "therapist-id")
+```
+
+Allowed plan states are `draft`, `active`, `completed` and `archived`.
+Status changes and plan creation are appended to the existing audit log.
+Activities are stored separately so plans can contain multiple structured
+interventions without serializing them into a free-text field.
+
+## Longitudinal observations
+
+Record a measurement as a new dated observation. Existing observations are
+never overwritten; the timeline preserves the source and recorder.
+
+```python
+clinical_ops.record_observation(
+    child_id="OT-L...",
+    domain="fine_motor",
+    measure="grasp_repetitions",
+    value=7,
+    unit="repetitions",
+    observed_on="2026-12-01",
+    recorded_by="therapist-id",
+)
+summary = clinical_ops.child_progress_summary("OT-L...")
+timeline = clinical_ops.outcome_timeline("OT-L...", measure="grasp_repetitions")
+```
+
+The summary reports first and latest recorded values and their numeric
+difference. It does not label a change as clinically meaningful or beneficial;
+interpretation depends on the measure, direction, reliability and clinical
+context.
+
+## Assessment validation
+
+`validate_assessment_payload(payload)` returns a list of field-level issues.
+It checks numeric severity fields are in the inclusive 0–1 range and age in
+months is between 0 and 240. It reports issues without silently coercing or
+rewriting the submitted payload. Extend these rules only alongside the
+canonical schema and tests.
+
+## Scheduling and caseloads
+
+Appointments require an ISO datetime start and end, a child, a therapist and a
+creator. The service rejects invalid intervals and overlapping appointments
+for either the therapist or the child. Cancelled, completed and no-show
+appointments do not block a future booking.
+
+```python
+appointment_id = clinical_ops.schedule_appointment(
+    child_id="OT-L...",
+    therapist="therapist-id",
+    starts_at="2026-12-10T09:00:00",
+    ends_at="2026-12-10T10:00:00",
+    created_by="admin-id",
+    appointment_type="therapy",
+)
+clinical_ops.update_appointment_status(appointment_id, "completed", "admin-id")
+weekly = clinical_ops.list_appointments(
+    "2026-12-07T00:00:00", "2026-12-14T00:00:00",
+)
+caseload = clinical_ops.caseload_summary()
+```
+
+Appointment types: `therapy`, `assessment`, `reassessment`,
+`caregiver_training`, `review`. Appointment states:
+`scheduled`, `completed`, `cancelled`, `no_show`.
+
+## Reporting and export
+
+`child_progress_summary(child_id)` returns a per-measure first/latest
+summary. `export_outcomes_csv(child_id=None)` returns CSV text, optionally
+scoped to one child. Callers are responsible for authorization, secure delivery,
+retention and deletion of exported data. Do not expose this service directly
+through an unauthenticated route.
+
+## Tests
+
+Run the focused operations tests:
+
+```powershell
+python -m pytest tests/test_clinical_ops.py -q
+```
+
+The tests cover plan persistence and audit events, invalid plan input,
+assessment validation, append-only progress observations, scheduling conflicts,
+status updates, caseload summaries and CSV export. The full application test
+suite should also be run before release.
