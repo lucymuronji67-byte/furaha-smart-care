@@ -229,3 +229,87 @@ def test_observation_rejects_nan_and_infinite_values(store):
         with pytest.raises(ValueError, match="numeric range"):
             ops.record_observation(child, "adl", "feeding", value,
                                    "2026-12-01", "therapist", path=path)
+
+
+def test_home_programme_practice_is_append_only_and_reported(store):
+    path, child = store
+    plan_id = ops.create_therapy_plan(
+        child, "Home motor programme", "Practise functional reach",
+        "2026-12-01", "therapist",
+        activities=[{
+            "activity": "Targeted reaching", "domain": "fine_motor",
+            "success_criteria": "Reaches five targets",
+        }],
+        path=path,
+    )
+    activity_id = ops.get_therapy_plan(plan_id, path=path)["activities"][0]["id"]
+    ops.record_activity_practice(
+        plan_id, activity_id, "2026-12-02", "completed", "caregiver",
+        repetitions=5, duration_minutes=12, assistance_level="verbal cue",
+        note="Completed after breakfast", path=path,
+    )
+    ops.record_activity_practice(
+        plan_id, activity_id, "2026-12-03", "partial", "caregiver",
+        repetitions=2, duration_minutes=6, path=path,
+    )
+    report = ops.activity_practice_report(child, path=path)
+    activity = report["activities"][0]
+    assert report["entry_count"] == 2
+    assert activity["logged_entries"] == 2
+    assert activity["completed"] == 1
+    assert activity["partial"] == 1
+    assert activity["skipped"] == 0
+    assert activity["completion_percent"] == 50.0
+    assert activity["completed_minutes"] == 12
+    assert "Unrecorded days are unknown" in report["interpretation"]
+    assert len([row for row in live.recent_audit(path=path)
+                if row["action"] == "therapy_activity.practice"]) == 2
+
+
+def test_home_programme_practice_validates_relationship_status_and_values(store):
+    path, child = store
+    plan_id = ops.create_therapy_plan(
+        child, "Plan A", "Goal A", "2026-12-01", "therapist",
+        activities=[{"activity": "Practice A", "domain": "adl",
+                     "success_criteria": "Criterion"}], path=path,
+    )
+    other_plan = ops.create_therapy_plan(
+        child, "Plan B", "Goal B", "2026-12-01", "therapist",
+        activities=[{"activity": "Practice B", "domain": "adl",
+                     "success_criteria": "Criterion"}], path=path,
+    )
+    activity_id = ops.get_therapy_plan(plan_id, path=path)["activities"][0]["id"]
+    with pytest.raises(ValueError, match="does not belong"):
+        ops.record_activity_practice(other_plan, activity_id, "2026-12-02",
+                                     "completed", "caregiver", path=path)
+    with pytest.raises(ValueError, match="whole number"):
+        ops.record_activity_practice(plan_id, activity_id, "2026-12-02",
+                                     "completed", "caregiver",
+                                     repetitions=1.5, path=path)
+    with pytest.raises(ValueError, match="between 0 and 10000"):
+        ops.record_activity_practice(plan_id, activity_id, "2026-12-02",
+                                     "completed", "caregiver",
+                                     repetitions=10001, path=path)
+    with pytest.raises(ValueError, match="skipped practice"):
+        ops.record_activity_practice(plan_id, activity_id, "2026-12-02",
+                                     "skipped", "caregiver",
+                                     repetitions=1, path=path)
+
+
+def test_home_programme_report_date_filter_keeps_unlogged_activities(store):
+    path, child = store
+    plan_id = ops.create_therapy_plan(
+        child, "Plan", "Goal", "2026-12-01", "therapist",
+        activities=[{"activity": "Unlogged activity", "domain": "play",
+                     "success_criteria": "Criterion"}], path=path,
+    )
+    activity_id = ops.get_therapy_plan(plan_id, path=path)["activities"][0]["id"]
+    ops.record_activity_practice(plan_id, activity_id, "2026-11-01",
+                                 "completed", "caregiver", path=path)
+    report = ops.activity_practice_report(
+        child, from_date="2026-12-01", to_date="2026-12-31", path=path
+    )
+    assert report["entry_count"] == 0
+    assert len(report["activities"]) == 1
+    assert report["activities"][0]["logged_entries"] == 0
+    assert report["activities"][0]["completion_percent"] is None
