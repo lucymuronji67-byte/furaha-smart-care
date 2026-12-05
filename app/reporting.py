@@ -46,7 +46,7 @@ def clinical_activity_report(start_on: str, end_on: str, path=None) -> dict:
             "SELECT COUNT(*) FROM child WHERE active=1").fetchone()[0]
     return {
         "period": {"start_on": start, "end_on": end},
-        "privacy": "aggregate_only_no_child_identifiers",
+        "privacy": "aggregate_only_no_identifiers",
         "visits": {"total": int(visits["total"] or 0),
                    "attended": int(visits["attended"] or 0),
                    "not_attended": int(visits["not_attended"] or 0)},
@@ -81,7 +81,7 @@ def quality_safeguarding_report(start_on: str, end_on: str, path=None) -> dict:
     return {"period": {"start_on": start, "end_on": end},
             "quality_audits_by_status": qa, "quality_findings_by_severity": findings,
             "safeguarding_cases_by_status": cases, "open_safeguarding_actions_current": open_actions,
-            "privacy": "aggregate_only_no_child_identifiers"}
+            "privacy": "aggregate_only_no_identifiers"}
 
 
 def report_catalog() -> list[dict[str, str]]:
