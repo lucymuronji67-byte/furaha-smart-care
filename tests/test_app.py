@@ -406,3 +406,33 @@ def test_cohort_drops_rows_without_child_id_or_missing_required_values(client, m
     assert "C-VALID" in response.text
     assert "C-MISSING-AGE" not in response.text
     assert "C-VALID" in response.text
+
+
+
+def test_invalid_intake_assessment_is_rejected_before_child_creation(client):
+    before = {row.get("display_ref") for row in main.live.list_children()}
+    response = client.post("/intake", data={
+        "display_ref": "INVALID-ASSESSMENT-INPUT",
+        "child_name": "Invalid Assessment Input",
+        "perf.gross_motor.sitting": "1.7",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/intake"
+    after = {row.get("display_ref") for row in main.live.list_children()}
+    assert "INVALID-ASSESSMENT-INPUT" not in after
+    assert after == before
+
+
+def test_invalid_reassessment_is_rejected_without_saving(client):
+    child_id = main.live.register_child(
+        display_ref="INVALID-REASSESSMENT",
+        child_name="Invalid Reassessment",
+        actor="pytest",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "perf.gross_motor.sitting": "not-a-number",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
