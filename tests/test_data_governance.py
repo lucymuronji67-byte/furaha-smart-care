@@ -52,3 +52,29 @@ def test_governance_validation(store):
     with pytest.raises(ValueError, match="unsupported request_type"):
         gov.create_data_request("erase_all", "subject", "2026-12-01",
                                  "owner", "admin", path=store)
+
+
+
+def test_overdue_requests_excludes_future_and_terminal_requests(store):
+    path = store
+    overdue = gov.create_data_request(
+        "access", "subject-overdue", "2026-11-01", "privacy-lead", "admin",
+        "2026-11-10", path=path)
+    future = gov.create_data_request(
+        "export", "subject-future", "2026-12-01", "privacy-lead", "admin",
+        "2026-12-20", path=path)
+    terminal = gov.create_data_request(
+        "correction", "subject-closed", "2026-11-01", "privacy-lead", "admin",
+        "2026-11-10", path=path)
+    assert gov.update_data_request(terminal, "fulfilled", "privacy-lead", path=path)
+
+    rows = gov.overdue_data_requests("2026-12-06", path=path)
+    assert [row["id"] for row in rows] == [overdue]
+    assert rows[0]["status"] == "received"
+    assert rows[0]["due_on"] == "2026-11-10"
+    assert future not in [row["id"] for row in rows]
+
+
+def test_overdue_requests_validates_cutoff_date(store):
+    with pytest.raises(ValueError, match="as_of"):
+        gov.overdue_data_requests("not-a-date", path=store)
