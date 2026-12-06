@@ -6,7 +6,7 @@ assign clinical risk, or replace a clinician's judgement.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 from app import live
@@ -601,7 +601,7 @@ def instantiate_template(template_id: int, child_id: str, assigned_to: str,
             due = None
             if step["due_after_days"] is not None:
                 due = (date.fromisoformat(start) +
-                       __import__("datetime").timedelta(days=step["due_after_days"])).isoformat()
+                       timedelta(days=step["due_after_days"])).isoformat()
             cur = conn.execute(
                 """INSERT INTO coordination_action
                    (child_id,title,description,category,priority,status,assigned_to,
