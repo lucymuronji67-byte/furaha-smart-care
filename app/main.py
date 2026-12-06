@@ -2770,6 +2770,26 @@ def _analytics_principal(request: Request):
     return principal, None
 
 
+@app.get("/api/governance/data-requests/overdue")
+def api_governance_overdue_requests(request: Request, as_of: str = ""):
+    """Expose overdue privacy/data requests to administrators only."""
+    if not auth.users_configured():
+        return JSONResponse(
+            {"error": "governance requires configured user accounts"}, status_code=503)
+    principal = auth.principal_from_request(request)
+    if not principal.authenticated:
+        return JSONResponse({"error": "not signed in"}, status_code=401)
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        items = data_governance.overdue_data_requests(as_of or None)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "governance.data_requests.overdue.read", "",
+             f"count={len(items)} as_of={as_of or date.today().isoformat()}")
+    return {"items": items, "count": len(items), "as_of": as_of or date.today().isoformat()}
+
+
 @app.get("/api/analytics/quality")
 def api_analytics_quality(request: Request):
     principal, error = _analytics_principal(request)
