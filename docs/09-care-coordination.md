@@ -92,3 +92,35 @@ python -m pytest tests/test_care_coordination.py -q
 The tests cover validation, same-child dependencies, prerequisite completion,
 terminal-state protection, event history, filters and aggregate summaries.
 Run the complete suite before deploying or submitting a codebase for review.
+
+
+## Reusable action templates
+
+Administrators and therapists can define reusable sequences for recurring
+operational workflows, such as caregiver onboarding or equipment hand-off.
+Templates begin as drafts. A draft can be edited; once published, its steps are
+immutable. Archived templates remain in history but cannot be instantiated.
+Publishing and archiving are explicit actions rather than automatic side effects.
+
+Template steps define a title, description, category, priority and optional
+due-date offset (0–365 days from the selected start date). Instantiation creates
+all child-specific actions in one database transaction. The steps are linked
+sequentially, so each later step depends on the previous step being completed.
+The resulting actions retain the template identifier and version in their
+source metadata and receive the authenticated actor as creator.
+
+Additional endpoints:
+
+- `GET /api/care-coordination/templates?status=published`
+- `POST /api/care-coordination/templates` creates a draft.
+- `POST /api/care-coordination/templates/{template_id}/publish`
+- `POST /api/care-coordination/templates/{template_id}/instantiate`
+
+The instantiation request includes `child_id`, `assigned_to` and optional
+`start_on`. Template definitions are clinic-wide operational content; child
+records are created only when a published template is explicitly instantiated.
+
+The service also provides `assignee_workload(as_of)` for aggregate open work
+by assigned staff account, `action_calendar(start_on, end_on)` for a bounded
+due-date view, and `dependency_readiness(action_id)` to explain outstanding
+prerequisites. The calendar limits queries to a maximum 366-day range.
