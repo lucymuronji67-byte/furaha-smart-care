@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import (auth, case_management, charts, clinical_ops, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
+from app import (auth, case_management, care_coordination, charts, clinical_ops, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
                  live, service_delivery, storage, triage, workforce, communications, outcome_measures, quality_assurance, safeguarding, data_governance, reporting, analytics, report_scheduler)
 from otsupport import features as featmod  # noqa: E402
 from otsupport import pipeline, schema, targets as targets_mod  # noqa: E402
@@ -182,6 +182,8 @@ if not VERCEL_SETUP_ERRORS:
         clinical_ops.init_db()
         startup_stage = "case management database initialization"
         case_management.init_db()
+        startup_stage = "care coordination database initialization"
+        care_coordination.init_db()
         startup_stage = "service delivery database initialization"
         service_delivery.init_db()
         startup_stage = "workforce database initialization"
