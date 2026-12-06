@@ -2891,6 +2891,83 @@ def api_care_coordination_summary(request: Request, as_of: str = ""):
     return result
 
 
+@app.get("/api/care-coordination/templates")
+def api_care_coordination_templates(request: Request, status: str = "published"):
+    """List reusable coordination sequences for clinical staff."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        items = care_coordination.list_templates(status=status, path=live.LIVE_DB)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.templates.read", "",
+             f"status={status}; count={len(items)}")
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/care-coordination/templates", status_code=201)
+async def api_create_care_coordination_template(request: Request):
+    """Create a draft reusable action sequence."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        template_id = care_coordination.create_template(
+            payload.get("name", ""), payload.get("description", ""),
+            payload.get("steps", ()), principal.username, path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"item": care_coordination.get_template(template_id, path=live.LIVE_DB)}
+
+
+@app.post("/api/care-coordination/templates/{template_id}/publish")
+def api_publish_care_coordination_template(template_id: int, request: Request):
+    """Publish a validated draft template for use in child workflows."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        published = care_coordination.publish_template(
+            template_id, principal.username, path=live.LIVE_DB
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    if not published:
+        return JSONResponse({"error": "template not found"}, status_code=404)
+    return {"item": care_coordination.get_template(template_id, path=live.LIVE_DB)}
+
+
+@app.post("/api/care-coordination/templates/{template_id}/instantiate", status_code=201)
+async def api_instantiate_care_coordination_template(
+    template_id: int, request: Request
+):
+    """Create a child-specific action sequence from a published template."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        ids = care_coordination.instantiate_template(
+            template_id=template_id,
+            child_id=payload.get("child_id", ""),
+            assigned_to=payload.get("assigned_to", ""),
+            actor=principal.username,
+            start_on=payload.get("start_on"),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": [care_coordination.get_action(i, path=live.LIVE_DB) for i in ids],
+            "count": len(ids)}
+
+
 @app.get("/api/analytics/quality")
 def api_analytics_quality(request: Request):
     principal, error = _analytics_principal(request)
