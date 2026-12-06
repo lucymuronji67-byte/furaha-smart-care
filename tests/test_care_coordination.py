@@ -146,3 +146,140 @@ def test_invalid_status_and_completion_note_are_rejected(store):
         coordination.update_action(
             action_id, "completed", "admin", completion_note=" ", path=path
         )
+
+
+def test_template_lifecycle_and_published_template_immutability(store):
+    path, child, _ = store
+    template_id = coordination.create_template(
+        "Caregiver onboarding",
+        "A reusable sequence for caregiver support",
+        [
+            {"title": "Confirm caregiver availability",
+             "category": "caregiver_support", "due_after_days": 2},
+            {"title": "Deliver training",
+             "category": "caregiver_support", "priority": "soon",
+             "due_after_days": 7},
+        ],
+        "admin", path=path,
+    )
+    draft = coordination.get_template(template_id, path=path)
+    assert draft["status"] == "draft"
+    assert len(draft["steps"]) == 2
+    assert coordination.update_template(
+        template_id, "Updated onboarding", "Updated description",
+        [{"title": "Confirm schedule", "category": "review"}],
+        "admin", path=path,
+    )
+    assert coordination.publish_template(template_id, "admin", path=path)
+    assert coordination.list_templates(path=path)[0]["id"] == template_id
+    with pytest.raises(ValueError, match="only draft"):
+        coordination.update_template(
+            template_id, "Invalid edit", "",
+            [{"title": "Changed", "category": "other"}],
+            "admin", path=path,
+        )
+    assert coordination.archive_template(template_id, "admin", path=path)
+    assert coordination.list_templates(path=path) == []
+
+
+def test_template_creation_rejects_empty_or_invalid_steps(store):
+    path, _, _ = store
+    with pytest.raises(ValueError, match="at least one"):
+        coordination.create_template("Empty", "", [], "admin", path=path)
+    with pytest.raises(ValueError, match="category or priority"):
+        coordination.create_template(
+            "Invalid", "", [{"title": "Step", "category": "unknown"}],
+            "admin", path=path,
+        )
+    with pytest.raises(ValueError, match="due_after_days"):
+        coordination.create_template(
+            "Invalid offset", "",
+            [{"title": "Step", "category": "other", "due_after_days": 400}],
+            "admin", path=path,
+        )
+
+
+def test_published_template_instantiates_atomic_sequential_actions(store):
+    path, child, _ = store
+    template_id = coordination.create_template(
+        "Equipment handoff", "",
+        [
+            {"title": "Confirm equipment", "category": "equipment",
+             "due_after_days": 1},
+            {"title": "Arrange delivery", "category": "equipment",
+             "due_after_days": 4},
+            {"title": "Confirm receipt", "category": "review"},
+        ],
+        "admin", path=path,
+    )
+    with pytest.raises(ValueError, match="published"):
+        coordination.instantiate_template(template_id, child, "therapist",
+                                           "admin", path=path)
+    coordination.publish_template(template_id, "admin", path=path)
+    ids = coordination.instantiate_template(
+        template_id, child, "therapist-a", "admin",
+        start_on="2026-12-06", path=path,
+    )
+    assert len(ids) == 3
+    first, second, third = [coordination.get_action(i, path=path) for i in ids]
+    assert first["due_on"] == "2026-12-07"
+    assert second["due_on"] == "2026-12-10"
+    assert first["dependencies"] == []
+    assert second["dependencies"] == [ids[0]]
+    assert third["dependencies"] == [ids[1]]
+    assert first["source_type"] == "template"
+    assert first["source_id"] == f"{template_id}:v1"
+
+
+def test_template_instantiation_rejects_missing_child_and_archived_template(store):
+    path, child, _ = store
+    template_id = coordination.create_template(
+        "Simple", "", [{"title": "Step", "category": "other"}],
+        "admin", path=path,
+    )
+    coordination.publish_template(template_id, "admin", path=path)
+    with pytest.raises(ValueError, match="child record"):
+        coordination.instantiate_template(template_id, "missing", "therapist",
+                                           "admin", path=path)
+    coordination.archive_template(template_id, "admin", path=path)
+    with pytest.raises(ValueError, match="published"):
+        coordination.instantiate_template(template_id, child, "therapist",
+                                           "admin", path=path)
+
+
+def test_assignee_workload_and_calendar_are_bounded_and_filtered(store):
+    path, child, _ = store
+    first = make_action(path, child, due_on="2026-12-05", priority="urgent")
+    second = make_action(path, child, title="Second task", due_on="2026-12-12",
+                         assigned_to="therapist-b", priority="soon")
+    done = make_action(path, child, title="Done", due_on="2026-12-06")
+    coordination.update_action(done, "completed", "admin", path=path)
+    workload = coordination.assignee_workload("2026-12-06", path=path)
+    a = next(item for item in workload if item["assigned_to"] == "therapist-a")
+    b = next(item for item in workload if item["assigned_to"] == "therapist-b")
+    assert a["overdue"] == 1
+    assert a["urgent"] == 1
+    assert b["open"] == 1
+    calendar = coordination.action_calendar(
+        "2026-12-01", "2026-12-31", assigned_to="therapist-b", path=path
+    )
+    assert [item["id"] for item in calendar] == [second]
+    with pytest.raises(ValueError, match="earlier"):
+        coordination.action_calendar("2026-12-31", "2026-12-01", path=path)
+    with pytest.raises(ValueError, match="exceed"):
+        coordination.action_calendar("2026-01-01", "2027-01-03", path=path)
+
+
+def test_dependency_readiness_explains_pending_prerequisites(store):
+    path, child, _ = store
+    first = make_action(path, child, title="Prerequisite")
+    second = make_action(path, child, title="Dependent", depends_on=[first])
+    readiness = coordination.dependency_readiness(second, path=path)
+    assert readiness["exists"] is True
+    assert readiness["ready"] is False
+    assert readiness["pending"][0]["id"] == first
+    coordination.update_action(first, "completed", "admin", path=path)
+    assert coordination.dependency_readiness(second, path=path)["ready"] is True
+    assert coordination.dependency_readiness(98765, path=path) == {
+        "exists": False, "ready": False, "pending": []
+    }
