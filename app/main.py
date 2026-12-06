@@ -2247,7 +2247,7 @@ def add_visit(
 
     return flash.redirect(
         f"/live/{child_id}",
-        f"Therapy session on {visited_on} recorded as {status}.",
+        f"Visit (therapy session) on {visited_on} recorded as {status}.",
     )
 
 
