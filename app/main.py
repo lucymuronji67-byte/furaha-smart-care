@@ -88,6 +88,7 @@ class State:
         self.analysis = pd.DataFrame()
         self.quality = {}
         self.scorer = Scorer()
+        self.ready = True
 
     def load(self, source: str = SOURCE) -> None:
         """Load the permanent master dataset and the ML analysis dataset.
@@ -149,9 +150,6 @@ class State:
 
         self.scorer.reload()
 
-    @property
-    def ready(self):
-        return True
 
 
 state = State()
@@ -376,7 +374,8 @@ def _clean(value):
 
 
 def child_row(child_id: str) -> pd.DataFrame | None:
-    if state.canonical is None:
+    if (state.canonical is None or state.canonical.empty
+            or "child.id" not in state.canonical.columns):
         return None
     match = state.canonical.loc[state.canonical["child.id"] == child_id]
     return match.head(1) if len(match) else None
