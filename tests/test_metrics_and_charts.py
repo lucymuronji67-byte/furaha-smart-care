@@ -6,11 +6,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import charts, db  # noqa: E402
+from app import charts, db, main  # noqa: E402
 from otsupport import models  # noqa: E402
 
 
@@ -242,7 +243,20 @@ def test_performance_page_unknown_model(client):
     "form=scatter&x=child.age_months&y=summary.overall_severity",
     "form=line&x=dx.adhd&agg=count",
 ])
-def test_explore_renders_each_form(client, query):
+def test_explore_renders_each_form(client, query, monkeypatch):
+    # The test client starts without the private clinic dataset. Supply a small,
+    # synthetic frame so this test exercises chart rendering, not empty-state UI.
+    monkeypatch.setattr(main.state, "analysis", pd.DataFrame([
+        {"child.age_months": 12, "dx.cerebral_palsy": True, "dx.adhd": False,
+         "perf.gross_motor.sitting": 0.2, "perf.fine_motor.grasp": 0.4,
+         "perf.sensory.auditory": 0.6},
+        {"child.age_months": 24, "dx.cerebral_palsy": False, "dx.adhd": True,
+         "perf.gross_motor.sitting": 0.5, "perf.fine_motor.grasp": 0.7,
+         "perf.sensory.auditory": 0.3},
+        {"child.age_months": 36, "dx.cerebral_palsy": True, "dx.adhd": False,
+         "perf.gross_motor.sitting": 0.8, "perf.fine_motor.grasp": 0.2,
+         "perf.sensory.auditory": 0.9},
+    ]))
     response = client.get(f"/explore?{query}")
     assert response.status_code == 200
     assert "<svg" in response.text
