@@ -88,6 +88,7 @@ class State:
         self.analysis = pd.DataFrame()
         self.quality = {}
         self.scorer = Scorer()
+        self.ready = True
 
     def load(self, source: str = SOURCE) -> None:
         """Load the permanent master dataset and the ML analysis dataset.
@@ -149,9 +150,6 @@ class State:
 
         self.scorer.reload()
 
-    @property
-    def ready(self):
-        return True
 
 
 state = State()
@@ -376,7 +374,8 @@ def _clean(value):
 
 
 def child_row(child_id: str) -> pd.DataFrame | None:
-    if state.canonical is None:
+    if (state.canonical is None or state.canonical.empty
+            or "child.id" not in state.canonical.columns):
         return None
     match = state.canonical.loc[state.canonical["child.id"] == child_id]
     return match.head(1) if len(match) else None
@@ -1238,14 +1237,19 @@ def cohort(
             for column in schema.all_dx_columns()
             if column in record.index and bool(record[column])
         ]
+        age_months = pd.to_numeric(record.get("child.age_months"), errors="coerce")
+        age_years = (round(float(age_months) / 12.0, 1)
+                     if pd.notna(age_months) else None)
+        severity_value = record.get("summary_severity")
+        severity_value = (float(severity_value)
+                          if pd.notna(severity_value) else None)
         rows.append({
-
             "id": child_id,
             "name": name,
-            "age": child.get("age"),
-            "age_months": None,
-            "severity": child.get("severity"),
-            "dx": [child.get("diagnosis")] if child.get("diagnosis") else [],
+            "age": age_years,
+            "age_months": (float(age_months) if pd.notna(age_months) else None),
+            "severity": severity_value,
+            "dx": diagnoses,
             "quarantined": False,
             "referral": None,
             "url": f"/live/{child_id}",
@@ -2248,7 +2252,7 @@ def add_visit(
 
     return flash.redirect(
         f"/live/{child_id}",
-        f"Therapy session on {visited_on} recorded as {status}.",
+        f"Visit (therapy session) on {visited_on} recorded as {status}.",
     )
 
 

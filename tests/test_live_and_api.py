@@ -33,7 +33,7 @@ def monitoring(tmp_path) -> Path:
 
 def test_registered_child_gets_a_pseudonymous_id(store):
     child_id = live.register_child(display_ref="FUR-1", path=store)
-    assert child_id.startswith("OT-L")
+    assert child_id.startswith("FCME-")
     assert "FUR-1" not in child_id
 
 
@@ -296,9 +296,10 @@ def test_worklist_is_sorted_by_urgency(monitoring, store):
 # ---------------------------------------------------------------------------
 
 def test_replayed_activity_log_does_not_duplicate(monitoring):
-    first = db.log_activity("C1", None, "2026-09-01", client_ref="phone-1",
+    logged_on = date.today().isoformat()
+    first = db.log_activity("C1", None, logged_on, client_ref="phone-1",
                             path=monitoring)
-    second = db.log_activity("C1", None, "2026-09-01", client_ref="phone-1",
+    second = db.log_activity("C1", None, logged_on, client_ref="phone-1",
                              path=monitoring)
     assert first == second
     assert len(db.recent_logs("C1", path=monitoring)) == 1
