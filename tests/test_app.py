@@ -217,7 +217,6 @@ def test_dashboard_route_renders_with_monitoring_worklist(client, monkeypatch):
 
 
 def test_cohort_excludes_children_without_names(client, monkeypatch):
-    monkeypatch.setattr(main.state, "ready", True)
     monkeypatch.setattr(main.state, "canonical", pd.DataFrame([{
         "child.id": "C-1",
         "child.age_months": 24,
@@ -404,7 +403,6 @@ def test_cohort_drops_rows_without_child_id_or_missing_required_values(client, m
 
     monkeypatch.setattr(main.state, "canonical", pd.concat([valid, invalid_missing_id, invalid_missing_age], ignore_index=True))
     monkeypatch.setattr(main.state, "analysis", pd.concat([valid, invalid_missing_id, invalid_missing_age], ignore_index=True))
-    monkeypatch.setattr(main.state, "ready", True)
 
     response = client.get("/cohort")
     assert response.status_code == 200
