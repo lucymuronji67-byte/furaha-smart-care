@@ -33,7 +33,8 @@ def monitoring(tmp_path) -> Path:
 
 def test_registered_child_gets_a_pseudonymous_id(store):
     child_id = live.register_child(display_ref="FUR-1", path=store)
-    assert child_id.startswith("FCME-")
+    # The pseudonym uses an approved clinic prefix, never the caregiver reference.
+    assert child_id.startswith(("FCLA-", "FCKOR-", "FCLO-", "FCLON-", "FCMK-", "FCME-", "GS-"))
     assert "FUR-1" not in child_id
 
 

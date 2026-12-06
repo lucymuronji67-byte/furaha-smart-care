@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Clinical schedule · OT Support{% endblock %}
+{% block content %}
+<h1>Clinical schedule</h1>
+<p class="muted small">Appointments overlapping the next 30 days ({{ window_start }} to {{ window_end }}). This is an operational view, not a clinical priority ranking.</p>
+<div class="grid cols-2">
+  <section class="card">
+    <h2>Filter appointments</h2>
+    <form method="get" action="/clinical-schedule" class="inline">
+      <div class="field"><label for="therapist">Therapist</label>
+        <input id="therapist" name="therapist" value="{{ therapist_filter }}" maxlength="120" placeholder="All therapists">
+      </div>
+      <button type="submit">Apply filter</button>
+      {% if therapist_filter %}<a href="/clinical-schedule">Clear</a>{% endif %}
+    </form>
+  </section>
+  <section class="card">
+    <h2>Current scheduled caseload</h2>
+    {% if caseload %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Therapist</th><th>Scheduled</th><th>Children</th></tr></thead>
+      <tbody>{% for item in caseload %}
+        <tr><td>{{ item.therapist }}</td><td>{{ item.scheduled_appointments }}</td><td>{{ item.children }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty">No scheduled appointments.</div>{% endif %}
+  </section>
+</div>
+<section class="card">
+  <h2>Appointments</h2>
+  {% if appointments %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Starts</th><th>Ends</th><th>Child</th><th>Therapist</th><th>Type</th><th>Status</th></tr></thead>
+    <tbody>{% for item in appointments %}
+      <tr>
+        <td class="mono small">{{ item.starts_at }}</td><td class="mono small">{{ item.ends_at }}</td>
+        <td><a href="/live/{{ item.child_id }}">{{ item.child_id }}</a></td>
+        <td>{{ item.therapist }}</td><td>{{ item.appointment_type.replace('_',' ') }}</td>
+        <td><span class="badge neutral">{{ item.status }}</span></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">No appointments match this filter in the selected window.</div>{% endif %}
+</section>
+{% endblock %}

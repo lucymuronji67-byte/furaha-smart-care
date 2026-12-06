@@ -13,12 +13,13 @@ import shutil
 import os
 import json
 import html
+import hmac
 import re
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request as URLRequest, urlopen
 import time
 import numpy as np
 import pandas as pd
@@ -32,8 +33,8 @@ from fastapi.templating import Jinja2Templates
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import (auth, charts, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
-                 live, storage, triage)
+from app import (auth, case_management, care_coordination, charts, clinical_ops, clock, db, drift, flash, i18n, interpret, jobs,  # noqa: E402
+                 live, service_delivery, storage, triage, workforce, communications, outcome_measures, quality_assurance, safeguarding, data_governance, reporting, analytics, report_scheduler)
 from otsupport import features as featmod  # noqa: E402
 from otsupport import pipeline, schema, targets as targets_mod  # noqa: E402
 from otsupport.adapter import list_adapters, suggest_mapping  # noqa: E402
@@ -64,7 +65,7 @@ def _private_asset_bytes(setting: str) -> bytes | None:
     token = os.getenv("OTSUPPORT_DATA_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, None, headers)
+    request = URLRequest(url, None, headers)
     with urlopen(request, timeout=15) as response:
         content = response.read(PRIVATE_ASSET_LIMIT_BYTES + 1)
     if len(content) > PRIVATE_ASSET_LIMIT_BYTES:
@@ -88,7 +89,6 @@ class State:
         self.analysis = pd.DataFrame()
         self.quality = {}
         self.scorer = Scorer()
-        self.ready = True
 
     def load(self, source: str = SOURCE) -> None:
         """Load the permanent master dataset and the ML analysis dataset.
@@ -119,10 +119,6 @@ class State:
                     f"Master dataset load failed: {type(exc).__name__}: {exc}",
                     file=sys.stderr,
 )
-                print(
-                    f"Analysis dataset load failed: {type(exc).__name__}: {exc}",
-                    file=sys.stderr,
-) 
             self.canonical = pd.DataFrame()
 
         try:
@@ -150,6 +146,9 @@ class State:
 
         self.scorer.reload()
 
+    @property
+    def ready(self):
+        return True
 
 
 state = State()
@@ -179,6 +178,32 @@ if not VERCEL_SETUP_ERRORS:
         db.init_db()
         startup_stage = "live database initialization"
         live.init_db()
+        startup_stage = "clinical operations database initialization"
+        clinical_ops.init_db()
+        startup_stage = "case management database initialization"
+        case_management.init_db()
+        startup_stage = "care coordination database initialization"
+        care_coordination.init_db()
+        startup_stage = "service delivery database initialization"
+        service_delivery.init_db()
+        startup_stage = "workforce database initialization"
+        workforce.init_db()
+        startup_stage = "communications database initialization"
+        communications.init_db()
+        startup_stage = "outcome measure database initialization"
+        outcome_measures.init_db()
+        startup_stage = "quality assurance database initialization"
+        quality_assurance.init_db()
+        startup_stage = "safeguarding database initialization"
+        safeguarding.init_db()
+        startup_stage = "data governance database initialization"
+        data_governance.init_db()
+        startup_stage = "clinical reporting database initialization"
+        reporting  # reporting uses the shared live database; no separate schema
+        startup_stage = "analytics export audit database initialization"
+        analytics.init_db()
+        startup_stage = "scheduled reporting database initialization"
+        report_scheduler.init_db()
         startup_stage = "authentication database initialization"
         auth.init_db()
         if VERCEL_MODE:
@@ -374,6 +399,7 @@ def _clean(value):
 
 
 def child_row(child_id: str) -> pd.DataFrame | None:
+    # A clean installation may not have a master dataset yet.
     if (state.canonical is None or state.canonical.empty
             or "child.id" not in state.canonical.columns):
         return None
@@ -1237,18 +1263,15 @@ def cohort(
             for column in schema.all_dx_columns()
             if column in record.index and bool(record[column])
         ]
-        age_months = pd.to_numeric(record.get("child.age_months"), errors="coerce")
-        age_years = (round(float(age_months) / 12.0, 1)
-                     if pd.notna(age_months) else None)
-        severity_value = record.get("summary_severity")
-        severity_value = (float(severity_value)
-                          if pd.notna(severity_value) else None)
+        age_months = _clean(record.get("child.age_months"))
+        severity = _clean(record.get("_severity"))
         rows.append({
             "id": child_id,
             "name": name,
-            "age": age_years,
-            "age_months": (float(age_months) if pd.notna(age_months) else None),
-            "severity": severity_value,
+            "age": (round(float(age_months) / 12, 1)
+                    if age_months is not None else None),
+            "age_months": age_months,
+            "severity": severity,
             "dx": diagnoses,
             "quarantined": False,
             "referral": None,
@@ -1579,9 +1602,30 @@ async def assess_submit(request: Request):
 
     actor = actor_of(request)
 
-    payload = _payload_from_form(form)
+    try:
+        payload = _validated_payload_from_form(form)
+    except ValueError as exc:
+        return flash.redirect(
+            f"/reassessment/{child_id}",
+            str(exc),
+            "error",
+        )
 
-    # Update the existing child's Date of Birth when it is edited during reassessment.
+    # Validate submitted clinical values before changing the child record,
+    # scoring the assessment, or persisting any part of the submission.
+    issues = clinical_ops.validate_assessment_payload(payload)
+    if issues:
+        detail = "; ".join(
+            f"{issue['field']}: {issue['message']}" for issue in issues[:5]
+        )
+        return flash.redirect(
+            f"/reassessment/{child_id}",
+            f"Assessment was not saved because {len(issues)} field(s) need correction.",
+            "warning",
+            detail=detail,
+        )
+
+    # Update the existing child's Date of Birth only after payload validation.
     date_of_birth = str(form.get("date_of_birth", "")).strip() or None
 
     if date_of_birth:
@@ -1590,15 +1634,10 @@ async def assess_submit(request: Request):
             date_of_birth=date_of_birth,
             actor=actor,
         )
-
-        # Refresh the child so age is calculated from the newly saved DOB.
         child = live.get_child(child_id)
 
     # Always calculate the current age from the child's stored DOB.
-    derived_age = _age_months_from_dob(
-        child.get("date_of_birth")
-    )
-
+    derived_age = _age_months_from_dob(child.get("date_of_birth"))
     if derived_age is not None:
         payload["child.age_months"] = derived_age
 
@@ -1720,19 +1759,34 @@ def _payload_from_form(form) -> dict:
     age_years = form.get("age_years", "")
     if age_years:
         try:
-            row["child.age_months"] = float(age_years) * 12.0
-        except ValueError:
-            pass
+            age_months = float(age_years) * 12.0
+        except (TypeError, ValueError):
+            raise ValueError("age_years must be numeric.") from None
+        if not np.isfinite(age_months):
+            raise ValueError("age_years must be a finite number.")
+        row["child.age_months"] = age_months
     for domain, items in schema.PERFORMANCE_DOMAINS.items():
         for item in items:
             key = f"perf.{domain}.{item}"
             value = form.get(key, "")
             if value != "":
-                row[key] = float(value)
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{key} must be numeric.") from None
+                if not np.isfinite(number):
+                    raise ValueError(f"{key} must be a finite number.")
+                row[key] = number
     for domain in schema.ADL_DOMAINS:
         value = form.get(f"adl.{domain}", "")
         if value != "":
-            row[schema.adl_col(domain)] = float(value)
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"adl.{domain} must be numeric.") from None
+            if not np.isfinite(number):
+                raise ValueError(f"adl.{domain} must be a finite number.")
+            row[schema.adl_col(domain)] = number
     for code in schema.DX_CODES:
         row[schema.dx_col(code)] = form.get(f"dx.{code}") == "on"
     for name in schema.PROBLEM_FLAGS:
@@ -1741,6 +1795,20 @@ def _payload_from_form(form) -> dict:
         if form.get(key):
             row[key] = form.get(key)
     return row
+
+
+def _validated_payload_from_form(form) -> dict:
+    """Parse and validate before any child or assessment data is written."""
+    payload = _payload_from_form(form)
+    issues = clinical_ops.validate_assessment_payload(payload)
+    if issues:
+        summary = "; ".join(
+            f"{issue['field']}: {issue['message']}" for issue in issues[:3]
+        )
+        if len(issues) > 3:
+            summary += f"; and {len(issues) - 3} more issue(s)"
+        raise ValueError(summary)
+    return payload
 
 
 def _score_payload(payload: dict) -> list:
@@ -1820,6 +1888,11 @@ async def intake_submit(request: Request):
     form = await request.form()
     actor = actor_of(request)
 
+    try:
+        payload = _validated_payload_from_form(form)
+    except ValueError as exc:
+        return flash.redirect("/intake", str(exc), "error")
+
     child_id = live.register_child(
         display_ref=str(form.get("display_ref", "")).strip(),
         child_name=str(form.get("child_name", "")).strip(),
@@ -1839,7 +1912,6 @@ async def intake_submit(request: Request):
         actor=actor,
     )
 
-    payload = _payload_from_form(form)
     derived_age = _age_months_from_dob(
         str(form.get("date_of_birth", ""))
     )
@@ -1924,7 +1996,10 @@ def assessment_detail(request: Request, child_id: str, assessment_id: int):
 
 
 @app.get("/live/{child_id}", response_class=HTMLResponse)
-def live_child(request: Request, child_id: str):
+def live_child(
+    request: Request, child_id: str,
+    from_date: str = "", to_date: str = "",
+):
     context = base_context(request)
     child = live.get_child(child_id)
     if child is None:
@@ -1932,6 +2007,15 @@ def live_child(request: Request, child_id: str):
         return templates.TemplateResponse(request, "notfound.html", context, status_code=404)
 
     live.log(actor_of(request), "child.view", child_id)
+    clinical_report_error = None
+    try:
+        clinical_report = clinical_ops.longitudinal_progress_report(
+            child_id, from_date=from_date or None, to_date=to_date or None,
+        )
+    except ValueError as exc:
+        clinical_report_error = str(exc)
+        clinical_report = clinical_ops.longitudinal_progress_report(child_id)
+
     latest = live.latest_assessment(child_id)
     history = live.assessment_history(child_id)
     payload = (latest or {}).get("payload", {})
@@ -1986,12 +2070,184 @@ def live_child(request: Request, child_id: str):
         "show_feedback": True,
         "feedback": live.feedback_for_assessment(latest["id"]) if latest else {},
         "outcomes": live.outcomes_for_child(child_id),
+        "clinical_plans": [clinical_ops.get_therapy_plan(p["id"]) for p in clinical_ops.list_therapy_plans(child_id)],
+        "clinical_practice_report": clinical_ops.activity_practice_report(child_id),
+        "clinical_domains": sorted(clinical_ops.DOMAINS),
+        "clinical_observations": clinical_ops.outcome_timeline(child_id),
+        "clinical_progress": clinical_ops.child_progress_summary(child_id),
+        "clinical_report": clinical_report,
+        "clinical_report_error": clinical_report_error,
+        "clinical_appointments": clinical_ops.list_appointments(
+            datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
+            "2100-01-01T00:00:00", child_id=child_id,
+        ),
         "erase_error": request.query_params.get("erase_error"),
         "targets": targets_mod.available(),
         "call_needed": str((child or {}).get("call_status") or "needs_call").lower() == "needs_call",
         "call_status": str((child or {}).get("call_status") or "needs_call").lower(),
     })
     return templates.TemplateResponse(request, "live_child.html", context)
+
+
+@app.post("/live/{child_id}/clinical-plan")
+def add_clinical_plan(
+    request: Request,
+    child_id: str,
+    title: str = Form(...),
+    goal: str = Form(...),
+    start_on: str = Form(...),
+    review_on: str = Form(""),
+    activity: str = Form(...),
+    domain: str = Form("gross_motor"),
+    frequency_per_week: int = Form(3),
+    duration_minutes: int = Form(15),
+    success_criteria: str = Form(...),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.create_therapy_plan(
+            child_id=child_id,
+            title=title,
+            goal=goal,
+            start_on=start_on,
+            review_on=review_on or None,
+            created_by=actor_of(request),
+            activities=[{
+                "activity": activity,
+                "domain": domain,
+                "frequency_per_week": frequency_per_week,
+                "duration_minutes": duration_minutes,
+                "success_criteria": success_criteria,
+            }],
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Therapy plan not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Therapy plan saved as a draft.")
+
+
+@app.post("/live/{child_id}/clinical-plan/{plan_id}/status")
+def set_clinical_plan_status(
+    request: Request, child_id: str, plan_id: int, status: str = Form(...)
+):
+    plan = clinical_ops.get_therapy_plan(plan_id)
+    if plan is None or plan["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Therapy plan was not found for this child.", "error")
+    try:
+        clinical_ops.change_plan_status(plan_id, status, actor_of(request))
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Plan status not changed: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", f"Therapy plan status changed to {status}.")
+
+
+@app.post("/live/{child_id}/clinical-plan/{plan_id}/activity/{activity_id}/practice")
+def record_clinical_activity_practice(
+    request: Request, child_id: str, plan_id: int, activity_id: int,
+    performed_on: str = Form(...), status: str = Form(...),
+    repetitions: str = Form(""), duration_minutes: str = Form(""),
+    assistance_level: str = Form(""), note: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    plan = clinical_ops.get_therapy_plan(plan_id)
+    if plan is None or plan["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Therapy plan was not found for this child.", "error")
+    try:
+        clinical_ops.record_activity_practice(
+            plan_id=plan_id, activity_id=activity_id,
+            performed_on=performed_on, status=status,
+            repetitions=repetitions or None,
+            duration_minutes=duration_minutes or None,
+            assistance_level=assistance_level, note=note,
+            recorded_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Practice entry not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Home programme practice recorded.")
+
+
+@app.post("/live/{child_id}/clinical-observation")
+def add_clinical_observation(
+    request: Request,
+    child_id: str,
+    domain: str = Form(...),
+    measure: str = Form(...),
+    value: float = Form(...),
+    unit: str = Form(""),
+    observed_on: str = Form(...),
+    note: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.record_observation(
+            child_id=child_id, domain=domain, measure=measure, value=value,
+            unit=unit, observed_on=observed_on, note=note,
+            recorded_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Observation not saved: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Outcome observation recorded.")
+
+
+@app.post("/live/{child_id}/appointment")
+def add_clinical_appointment(
+    request: Request,
+    child_id: str,
+    therapist: str = Form(...),
+    starts_at: str = Form(...),
+    ends_at: str = Form(...),
+    appointment_type: str = Form("therapy"),
+    notes: str = Form(""),
+):
+    if live.get_child(child_id) is None:
+        return flash.redirect("/cohort", f"Child {child_id} was not found.", "error")
+    try:
+        clinical_ops.schedule_appointment(
+            child_id=child_id, therapist=therapist, starts_at=starts_at,
+            ends_at=ends_at, appointment_type=appointment_type,
+            notes=notes, created_by=actor_of(request),
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Appointment not booked: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", "Therapy appointment scheduled.")
+
+
+@app.post("/live/{child_id}/appointment/{appointment_id}/status")
+def set_clinical_appointment_status(
+    request: Request, child_id: str, appointment_id: int,
+    status: str = Form(...),
+):
+    appointment = clinical_ops.get_appointment(appointment_id)
+    if appointment is None or appointment["child_id"] != child_id:
+        return flash.redirect(f"/live/{child_id}", "Appointment was not found for this child.", "error")
+    try:
+        clinical_ops.update_appointment_status(
+            appointment_id, status, actor_of(request)
+        )
+    except (TypeError, ValueError) as exc:
+        return flash.redirect(f"/live/{child_id}", f"Appointment status not changed: {exc}", "warning")
+    return flash.redirect(f"/live/{child_id}", f"Appointment status changed to {status}.")
+
+
+@app.get("/clinical-schedule", response_class=HTMLResponse)
+def clinical_schedule(request: Request, therapist: str = ""):
+    """Therapist-facing schedule for the next 30 days."""
+    start = datetime.now().replace(second=0, microsecond=0)
+    end = start + timedelta(days=30)
+    appointments = clinical_ops.list_appointments(
+        start.isoformat(), end.isoformat(),
+        therapist=therapist.strip() or None,
+    )
+    context = base_context(request)
+    context.update({
+        "appointments": appointments,
+        "caseload": clinical_ops.caseload_summary(),
+        "therapist_filter": therapist.strip(),
+        "window_start": start.date().isoformat(),
+        "window_end": end.date().isoformat(),
+    })
+    return templates.TemplateResponse(request, "clinical_schedule.html", context)
 
 
 @app.get("/checkin/{token}", response_class=HTMLResponse)
@@ -2252,7 +2508,7 @@ def add_visit(
 
     return flash.redirect(
         f"/live/{child_id}",
-        f"Visit (therapy session) on {visited_on} recorded as {status}.",
+        f"Visit recorded: therapy session on {visited_on} marked {status}.",
     )
 
 
@@ -2497,6 +2753,376 @@ def api_triage(request: Request, band: str = ""):
     live.log(actor, "api.triage", "", f"n={len(items)}")
     return {"generated_at": clock.stamp(),
             "items": [i.to_dict() for i in items]}
+
+
+# ---------------------------------------------------------------------------
+# Routes - authenticated aggregate analytics
+# ---------------------------------------------------------------------------
+
+def _analytics_principal(request: Request):
+    """Require an active signed-in clinic account for analytics endpoints."""
+    if not auth.users_configured():
+        return None, JSONResponse(
+            {"error": "analytics requires configured user accounts"}, status_code=503)
+    principal = auth.principal_from_request(request)
+    if not principal.authenticated:
+        return None, JSONResponse({"error": "not signed in"}, status_code=401)
+    if principal.role not in {"admin", "therapist"}:
+        return None, JSONResponse({"error": "role is not permitted"}, status_code=403)
+    return principal, None
+
+
+@app.get("/api/governance/data-requests/overdue")
+def api_governance_overdue_requests(request: Request, as_of: str = ""):
+    """Expose overdue privacy/data requests to administrators only."""
+    if not auth.users_configured():
+        return JSONResponse(
+            {"error": "governance requires configured user accounts"}, status_code=503)
+    principal = auth.principal_from_request(request)
+    if not principal.authenticated:
+        return JSONResponse({"error": "not signed in"}, status_code=401)
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        items = data_governance.overdue_data_requests(as_of or None)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "governance.data_requests.overdue.read", "",
+             f"count={len(items)} as_of={as_of or date.today().isoformat()}")
+    return {"items": items, "count": len(items), "as_of": as_of or date.today().isoformat()}
+
+
+@app.get("/api/care-coordination/actions")
+def api_care_coordination_actions(
+    request: Request,
+    child_id: str = "",
+    assigned_to: str = "",
+    status: str = "",
+):
+    """List operational coordination actions for authorised clinical staff."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        items = care_coordination.list_actions(
+            child_id=child_id or None,
+            assigned_to=assigned_to or None,
+            status=status or None,
+            path=live.LIVE_DB,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.actions.read", child_id,
+             f"count={len(items)}")
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/care-coordination/actions", status_code=201)
+async def api_create_care_coordination_action(request: Request):
+    """Create a coordination action; the authenticated user is its creator."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        action_id = care_coordination.create_action(
+            child_id=payload.get("child_id", ""),
+            title=payload.get("title", ""),
+            category=payload.get("category", ""),
+            assigned_to=payload.get("assigned_to", ""),
+            created_by=principal.username,
+            due_on=payload.get("due_on"),
+            description=payload.get("description", ""),
+            priority=payload.get("priority", "routine"),
+            source_type=payload.get("source_type", "case_review"),
+            source_id=payload.get("source_id", ""),
+            depends_on=payload.get("depends_on", ()),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.action.create", str(action_id),
+             "coordination action created")
+    return {"item": care_coordination.get_action(action_id, path=live.LIVE_DB)}
+
+
+@app.patch("/api/care-coordination/actions/{action_id}")
+async def api_update_care_coordination_action(action_id: int, request: Request):
+    """Update an action's workflow state and record the authenticated actor."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or "status" not in payload:
+            raise ValueError("request body must contain a status")
+        updated = care_coordination.update_action(
+            action_id=action_id,
+            status=payload["status"],
+            actor=principal.username,
+            assigned_to=payload.get("assigned_to"),
+            due_on=payload.get("due_on"),
+            completion_note=payload.get("completion_note"),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    if not updated:
+        return JSONResponse({"error": "action not found"}, status_code=404)
+    live.log(principal.username, "care_coordination.action.update", str(action_id),
+             f"status={payload['status']}")
+    return {"item": care_coordination.get_action(action_id, path=live.LIVE_DB)}
+
+
+@app.get("/api/care-coordination/summary")
+def api_care_coordination_summary(request: Request, as_of: str = ""):
+    """Return aggregate care-coordination workload metrics."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = care_coordination.action_summary(as_of or None, path=live.LIVE_DB)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.summary.read", "",
+             f"as_of={result['as_of']}")
+    return result
+
+
+@app.get("/api/care-coordination/templates")
+def api_care_coordination_templates(request: Request, status: str = "published"):
+    """List reusable coordination sequences for clinical staff."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        items = care_coordination.list_templates(status=status, path=live.LIVE_DB)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.templates.read", "",
+             f"status={status}; count={len(items)}")
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/care-coordination/templates", status_code=201)
+async def api_create_care_coordination_template(request: Request):
+    """Create a draft reusable action sequence."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        template_id = care_coordination.create_template(
+            payload.get("name", ""), payload.get("description", ""),
+            payload.get("steps", ()), principal.username, path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"item": care_coordination.get_template(template_id, path=live.LIVE_DB)}
+
+
+@app.post("/api/care-coordination/templates/{template_id}/publish")
+def api_publish_care_coordination_template(template_id: int, request: Request):
+    """Publish a validated draft template for use in child workflows."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        published = care_coordination.publish_template(
+            template_id, principal.username, path=live.LIVE_DB
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    if not published:
+        return JSONResponse({"error": "template not found"}, status_code=404)
+    return {"item": care_coordination.get_template(template_id, path=live.LIVE_DB)}
+
+
+@app.post("/api/care-coordination/templates/{template_id}/instantiate", status_code=201)
+async def api_instantiate_care_coordination_template(
+    template_id: int, request: Request
+):
+    """Create a child-specific action sequence from a published template."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        ids = care_coordination.instantiate_template(
+            template_id=template_id,
+            child_id=payload.get("child_id", ""),
+            assigned_to=payload.get("assigned_to", ""),
+            actor=principal.username,
+            start_on=payload.get("start_on"),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": [care_coordination.get_action(i, path=live.LIVE_DB) for i in ids],
+            "count": len(ids)}
+
+
+@app.get("/api/analytics/quality")
+def api_analytics_quality(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    result = analytics.data_quality_summary()
+    live.log(principal.username, "analytics.quality.read", "",
+             "aggregate quality counts")
+    return result
+
+
+@app.get("/api/analytics/reports/{report_key}")
+def api_analytics_report(request: Request, report_key: str,
+                         start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        if report_key == "clinical_activity":
+            result = reporting.clinical_activity_report(start_on, end_on)
+        elif report_key == "quality_safeguarding":
+            result = reporting.quality_safeguarding_report(start_on, end_on)
+        else:
+            return JSONResponse({"error": "unsupported report"}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "analytics.report.read", report_key,
+             f"{start_on} to {end_on}")
+    return result
+
+
+@app.get("/api/analytics/exports/{report_key}")
+def api_analytics_export(request: Request, report_key: str,
+                         start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = analytics.export_aggregate_report(
+            report_key, start_on, end_on, principal.username, principal.role)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return StreamingResponse(
+        iter([result["content"]]), media_type=result["content_type"],
+        headers={"Content-Disposition": f'attachment; filename="{result["filename"]}"',
+                 "X-Export-ID": str(result["export_id"]),
+                 "X-Content-SHA256": result["sha256"]})
+
+
+@app.get("/api/analytics/exports")
+def api_analytics_export_audit(request: Request, limit: int = 50):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        rows = analytics.list_export_audit(
+            principal.username, principal.role, limit=limit)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": rows, "count": len(rows)}
+
+
+@app.get("/api/analytics/exports/{report_key}/pdf")
+def api_analytics_export_pdf(request: Request, report_key: str,
+                             start_on: str, end_on: str):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = analytics.export_aggregate_report_pdf(
+            report_key, start_on, end_on, principal.username, principal.role)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    return StreamingResponse(
+        iter([result["content"]]), media_type=result["content_type"],
+        headers={"Content-Disposition": f'attachment; filename="{result["filename"]}"',
+                 "X-Export-ID": str(result["export_id"]),
+                 "X-Content-SHA256": result["sha256"]})
+
+
+@app.get("/api/analytics/schedules")
+def api_analytics_schedules(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    return {"items": report_scheduler.list_schedules(principal.username, principal.role)}
+
+
+@app.post("/api/analytics/schedules")
+async def api_analytics_create_schedule(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        payload = await request.json()
+        result = report_scheduler.create_schedule(
+            payload.get("report_key", ""), payload.get("cadence", ""),
+            principal.username, principal.role, payload.get("first_run_at"))
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return result
+
+
+@app.post("/api/analytics/schedules/run-due")
+def api_analytics_run_due_schedules(request: Request):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    return report_scheduler.run_due_schedules()
+
+
+@app.get("/api/analytics/quality/history")
+def api_analytics_quality_history(request: Request, limit: int = 30):
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    if principal.role != "admin":
+        return JSONResponse({"error": "administrator role required"}, status_code=403)
+    try:
+        items = report_scheduler.quality_history(limit)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"items": items, "count": len(items)}
+
+
+@app.get("/api/cron/analytics")
+def api_cron_analytics(request: Request):
+    """Vercel Cron entry point; requires CRON_SECRET and never accepts user data."""
+    configured_secret = os.getenv("CRON_SECRET", "").strip()
+    supplied = request.headers.get("authorization", "")
+    expected = f"Bearer {configured_secret}"
+    if not configured_secret:
+        return JSONResponse({"error": "scheduled task secret is not configured"}, status_code=503)
+    if not hmac.compare_digest(supplied, expected):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        result = report_scheduler.run_due_schedules()
+    except Exception:
+        # Avoid returning database or clinical implementation details to the caller.
+        live.log("system", "analytics.cron.failed", "", "scheduled analytics run failed")
+        return JSONResponse({"error": "scheduled analytics run failed"}, status_code=500)
+    return {"status": "completed", "generated_count": len(result["generated"]),
+            "quality_issue_count": result["quality_issue_count"]}
 
 
 # ---------------------------------------------------------------------------

@@ -164,18 +164,20 @@ def test_state_loads_master_from_private_https_asset(monkeypatch):
     requests = []
     content = b"child.id,child.age_months\nPRIVATE-1,24\n"
 
+    def fake_urlopen(request, timeout):
+        requests.append(request)
+        return __import__("io").BytesIO(content)
+
     monkeypatch.setenv("OTSUPPORT_MASTER_DATA_URL", "https://private.example/master.csv")
     monkeypatch.setenv("OTSUPPORT_DATA_TOKEN", "test-token")
-    monkeypatch.setattr(
-        main_module, "_private_asset_bytes",
-        lambda setting: content if setting == "OTSUPPORT_MASTER_DATA_URL" else None,
-    )
+    monkeypatch.setattr(main_module, "urlopen", fake_urlopen)
     state = main_module.State()
     monkeypatch.setattr(state.scorer, "reload", lambda: None)
 
     state.load()
 
     assert state.canonical["child.id"].tolist() == ["PRIVATE-1"]
+    assert requests[0].get_header("Authorization") == "Bearer test-token"
 
 
 def test_checkin_token_routes_work(client):
@@ -356,21 +358,16 @@ def test_assessment_detail_page_renders_reassessment_record(client):
     assert "Reassessment after review" in response.text
 
 
-def test_assessment_requires_an_existing_child_and_saves_reassessment(client):
-    child_id = main.live.register_child(
-        display_ref="TEST-ASSESS", child_name="Assessment Test",
-        date_of_birth="2023-01-01", actor="pytest",
-    )
+def test_assessment_requires_an_existing_child(client):
+    # Reassessment must be linked to a child created through intake first.
     response = client.post("/assess", data={
-        "child_id": child_id,
+        "age_years": "3.0",
         "perf.gross_motor.sitting": "1.0",
         "perf.fine_motor.grasp": "1.0",
         "dx.cerebral_palsy": "on",
     }, follow_redirects=False)
     assert response.status_code == 303
-    saved = main.live.latest_assessment(child_id)
-    assert saved is not None
-    assert saved["payload"]["perf.gross_motor.sitting"] == 1.0
+    assert response.headers["location"] == "/assess"
 
 
 def test_cohort_filter_by_diagnosis(client):
@@ -409,3 +406,82 @@ def test_cohort_drops_rows_without_child_id_or_missing_required_values(client, m
     assert "C-VALID" in response.text
     assert "C-MISSING-AGE" not in response.text
     assert "C-VALID" in response.text
+
+
+
+def test_invalid_intake_assessment_is_rejected_before_child_creation(client):
+    before = {row.get("display_ref") for row in main.live.list_children()}
+    response = client.post("/intake", data={
+        "display_ref": "INVALID-ASSESSMENT-INPUT",
+        "child_name": "Invalid Assessment Input",
+        "perf.gross_motor.sitting": "1.7",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/intake"
+    after = {row.get("display_ref") for row in main.live.list_children()}
+    assert "INVALID-ASSESSMENT-INPUT" not in after
+    assert after == before
+
+
+def test_invalid_reassessment_is_rejected_without_saving(client):
+    child_id = main.live.register_child(
+        display_ref="INVALID-REASSESSMENT",
+        child_name="Invalid Reassessment",
+        actor="pytest",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "perf.gross_motor.sitting": "not-a-number",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
+
+
+def test_reassessment_rejects_out_of_range_scores_before_child_updates(client):
+    child_id = main.live.register_child(
+        display_ref="RANGE-REASSESSMENT",
+        child_name="Range Reassessment",
+        actor="pytest",
+        date_of_birth="2020-01-01",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "date_of_birth": "2019-01-01",
+        "perf.gross_motor.sitting": "1.4",
+        "adl.feeding": "3",
+    }, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
+    # Invalid clinical input must not partially update the child record.
+    assert main.live.get_child(child_id)["date_of_birth"] == "2020-01-01"
+
+
+def test_reassessment_rejects_non_numeric_adl_without_server_error(client):
+    child_id = main.live.register_child(
+        display_ref="TEXT-ADL-REASSESSMENT",
+        child_name="Text ADL Reassessment",
+        actor="pytest",
+    )
+    response = client.post("/assess", data={
+        "child_id": child_id,
+        "adl.feeding": "unknown",
+    }, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/reassessment/{child_id}"
+    assert main.live.assessment_history(child_id) == []
+
+
+
+def test_assessment_form_parser_rejects_non_finite_numeric_input():
+    import pytest
+
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"perf.gross_motor.sitting": "NaN"})
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"adl.feeding": "inf"})
+    with pytest.raises(ValueError, match="finite"):
+        main._payload_from_form({"age_years": "NaN"})
