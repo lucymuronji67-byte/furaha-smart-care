@@ -2792,6 +2792,105 @@ def api_governance_overdue_requests(request: Request, as_of: str = ""):
     return {"items": items, "count": len(items), "as_of": as_of or date.today().isoformat()}
 
 
+@app.get("/api/care-coordination/actions")
+def api_care_coordination_actions(
+    request: Request,
+    child_id: str = "",
+    assigned_to: str = "",
+    status: str = "",
+):
+    """List operational coordination actions for authorised clinical staff."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        items = care_coordination.list_actions(
+            child_id=child_id or None,
+            assigned_to=assigned_to or None,
+            status=status or None,
+            path=live.LIVE_DB,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.actions.read", child_id,
+             f"count={len(items)}")
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/care-coordination/actions", status_code=201)
+async def api_create_care_coordination_action(request: Request):
+    """Create a coordination action; the authenticated user is its creator."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be an object")
+        action_id = care_coordination.create_action(
+            child_id=payload.get("child_id", ""),
+            title=payload.get("title", ""),
+            category=payload.get("category", ""),
+            assigned_to=payload.get("assigned_to", ""),
+            created_by=principal.username,
+            due_on=payload.get("due_on"),
+            description=payload.get("description", ""),
+            priority=payload.get("priority", "routine"),
+            source_type=payload.get("source_type", "case_review"),
+            source_id=payload.get("source_id", ""),
+            depends_on=payload.get("depends_on", ()),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.action.create", str(action_id),
+             "coordination action created")
+    return {"item": care_coordination.get_action(action_id, path=live.LIVE_DB)}
+
+
+@app.patch("/api/care-coordination/actions/{action_id}")
+async def api_update_care_coordination_action(action_id: int, request: Request):
+    """Update an action's workflow state and record the authenticated actor."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or "status" not in payload:
+            raise ValueError("request body must contain a status")
+        updated = care_coordination.update_action(
+            action_id=action_id,
+            status=payload["status"],
+            actor=principal.username,
+            assigned_to=payload.get("assigned_to"),
+            due_on=payload.get("due_on"),
+            completion_note=payload.get("completion_note"),
+            path=live.LIVE_DB,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    if not updated:
+        return JSONResponse({"error": "action not found"}, status_code=404)
+    live.log(principal.username, "care_coordination.action.update", str(action_id),
+             f"status={payload['status']}")
+    return {"item": care_coordination.get_action(action_id, path=live.LIVE_DB)}
+
+
+@app.get("/api/care-coordination/summary")
+def api_care_coordination_summary(request: Request, as_of: str = ""):
+    """Return aggregate care-coordination workload metrics."""
+    principal, error = _analytics_principal(request)
+    if error:
+        return error
+    try:
+        result = care_coordination.action_summary(as_of or None, path=live.LIVE_DB)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    live.log(principal.username, "care_coordination.summary.read", "",
+             f"as_of={result['as_of']}")
+    return result
+
+
 @app.get("/api/analytics/quality")
 def api_analytics_quality(request: Request):
     principal, error = _analytics_principal(request)
