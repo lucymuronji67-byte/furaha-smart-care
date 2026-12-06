@@ -238,3 +238,24 @@ def governance_summary(path=None) -> dict:
             "approved_dispositions": int(conn.execute(
                 "SELECT COUNT(*) FROM governance_disposition WHERE status='approved'").fetchone()[0]),
         }
+
+
+def overdue_data_requests(as_of: str | None = None, path=None) -> list[dict]:
+    """List non-terminal data requests whose due date is before the cutoff.
+
+    The response is a restricted operational worklist; callers must enforce
+    administrator access before exposing subject references.
+    """
+    cutoff = _date(as_of, "as_of") if as_of else date.today().isoformat()
+    terminal = tuple(sorted({"fulfilled", "declined", "withdrawn"}))
+    placeholders = ",".join("?" for _ in terminal)
+    query = (
+        "SELECT id,reference,request_type,subject_ref,received_on,due_on,status,"
+        "assigned_to,created_by,created_at,updated_at "
+        "FROM governance_data_request "
+        f"WHERE due_on IS NOT NULL AND due_on < ? AND status NOT IN ({placeholders}) "
+        "ORDER BY due_on,id"
+    )
+    with live.connect(path or live.LIVE_DB) as conn:
+        rows = conn.execute(query, (cutoff, *terminal)).fetchall()
+    return [dict(row) for row in rows]
